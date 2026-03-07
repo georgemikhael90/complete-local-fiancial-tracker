@@ -96,7 +96,8 @@ if ! command -v rsync >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! xcrun devicectl list devices 2>/dev/null | grep -qv "No devices found"; then
+DEVICES_OUTPUT="$(xcrun devicectl list devices 2>/dev/null || true)"
+if [[ -z "$DEVICES_OUTPUT" || "$DEVICES_OUTPUT" == *"No devices found"* ]]; then
   echo "No connected iOS devices detected."
   echo "Connect your iPhone by cable, unlock it, trust this Mac, and enable Developer Mode."
   exit 1
