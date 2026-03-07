@@ -2,12 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Personal Financial Tracker</title>
   <link rel="manifest" href="manifest.json" />
   <meta name="theme-color" content="#d45c2c" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Finance Tracker" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- iOS Home Screen Icons (PNG) - run icons/generate-icons.html once to create these -->
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png" />
+  <!-- Fallback SVG for non-iOS -->
+  <link rel="icon" type="image/svg+xml" href="icons/icon-192.svg" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -19,39 +26,56 @@
       <p class="subtitle byline">Developed by "George Mikhael".</p>
     </div>
     <div class="header-actions">
-      <div class="control-row">
-        <label class="inline">
-          Theme
-          <select id="theme-select">
-            <option value="sunrise">Sunrise</option>
-            <option value="noir">Noir</option>
-            <option value="midnight">Midnight</option>
-            <option value="ember">Ember</option>
-          </select>
-        </label>
-        <label class="inline">
-          Month
-          <select id="filter-month"></select>
-        </label>
-        <label class="inline">
-          Year
-          <select id="filter-year"></select>
-        </label>
-        <button id="apply-filter" class="ghost">Apply Filter</button>
-        <button id="clear-filter" class="ghost">All Time</button>
-      </div>
-      <div class="control-row">
-        <button id="import-data" class="ghost">Import Excel</button>
-        <button id="export-data">Export Excel</button>
-        <button id="export-json" class="ghost">Save Data (JSON)</button>
-        <button id="import-json" class="ghost">Load Data (JSON)</button>
-        <button id="run-recurring" class="ghost">Run Recurring</button>
-        <button id="reset-data" class="ghost">Reset All Data</button>
-        <button id="new-user" class="ghost">New User</button>
+      <button id="mobile-tools-toggle" class="mobile-tools-toggle" type="button" aria-expanded="false" aria-controls="mobile-tools-body">
+        <span class="mobile-tools-toggle-icon">&#9776;</span> Tools &amp; Settings
+      </button>
+      <div id="mobile-tools-body" class="mobile-tools-body">
+        <div class="control-row">
+          <label class="inline">
+            Theme
+            <select id="theme-select">
+              <option value="sunrise">Sunrise</option>
+              <option value="noir">Noir</option>
+              <option value="midnight">Midnight</option>
+              <option value="ember">Ember</option>
+            </select>
+          </label>
+          <label class="inline">
+            Month
+            <select id="filter-month"></select>
+          </label>
+          <label class="inline">
+            Year
+            <select id="filter-year"></select>
+          </label>
+          <button id="apply-filter" class="ghost">Apply Filter</button>
+          <button id="clear-filter" class="ghost">All Time</button>
+        </div>
+        <div class="control-row">
+          <button id="import-data" class="ghost">Import Excel (Files)</button>
+          <button id="export-data">Save Excel (Files)</button>
+          <button id="export-json" class="ghost">Save Backup (Files)</button>
+          <button id="import-json" class="ghost">Load Backup (Files)</button>
+          <button id="run-recurring" class="ghost">Run Recurring</button>
+          <button id="reset-data" class="ghost">Reset All Data</button>
+          <button id="new-user" class="ghost">New User</button>
+        </div>
+        <div class="control-row cloud-row">
+          <label class="inline one-drive-client">
+            OneDrive App Client ID
+            <input type="text" id="onedrive-client-id" placeholder="Paste Azure app client ID" autocomplete="off" />
+          </label>
+          <button id="onedrive-connect" class="ghost" type="button">Connect OneDrive</button>
+          <button id="onedrive-save" class="ghost" type="button">Save to OneDrive</button>
+          <button id="onedrive-load" class="ghost" type="button">Load from OneDrive</button>
+          <button id="onedrive-disconnect" class="ghost" type="button">Disconnect</button>
+        </div>
+        <p id="storage-status" class="meta">Storage: Save/Load opens Files so you can choose iCloud Drive, OneDrive, or On My iPhone.</p>
       </div>
       <input type="file" id="import-file" accept=".xlsx,.xls" hidden />
       <input type="file" id="import-json-file" accept=".json" hidden />
       <p id="last-saved" class="meta"></p>
+      <p id="onedrive-status" class="meta">OneDrive: Not connected</p>
     </div>
   </header>
 
@@ -182,6 +206,8 @@
               <th>Category</th>
               <th>Sub Category</th>
               <th>Account</th>
+              <th>Balance Before</th>
+              <th>Balance After</th>
               <th>Entry Date</th>
               <th>Effective Date</th>
               <th>Last Edit</th>
@@ -193,10 +219,12 @@
               <th><input class="column-filter" data-table="income-table" data-column="1" type="text" placeholder="Filter category" /></th>
               <th><input class="column-filter" data-table="income-table" data-column="2" type="text" placeholder="Filter sub category" /></th>
               <th><input class="column-filter" data-table="income-table" data-column="3" type="text" placeholder="Filter account" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="4" type="text" placeholder="Filter entry date" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="5" type="text" placeholder="Filter effective date" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="6" type="text" placeholder="Filter last edit" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="7" type="text" placeholder="Filter note" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="4" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="5" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="6" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="7" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="8" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="9" type="text" placeholder="Filter note" /></th>
               <th></th>
             </tr>
           </thead>
@@ -292,6 +320,8 @@
               <th>Category</th>
               <th>Sub Category</th>
               <th>Account</th>
+              <th>Balance Before</th>
+              <th>Balance After</th>
               <th>Entry Date</th>
               <th>Effective Date</th>
               <th>Last Edit</th>
@@ -303,10 +333,12 @@
               <th><input class="column-filter" data-table="expense-table" data-column="1" type="text" placeholder="Filter category" /></th>
               <th><input class="column-filter" data-table="expense-table" data-column="2" type="text" placeholder="Filter sub category" /></th>
               <th><input class="column-filter" data-table="expense-table" data-column="3" type="text" placeholder="Filter account" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="4" type="text" placeholder="Filter entry date" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="5" type="text" placeholder="Filter effective date" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="6" type="text" placeholder="Filter last edit" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="7" type="text" placeholder="Filter note" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="4" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="5" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="6" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="7" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="8" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="9" type="text" placeholder="Filter note" /></th>
               <th></th>
             </tr>
           </thead>
@@ -1841,7 +1873,7 @@
   </section>
 
   <footer class="site-footer">
-    <p>Data is stored locally in your browser so you can edit anytime.</p>
+    <p>Data is stored locally in your browser, with optional OneDrive cloud backup.</p>
     <p>Developed by George Mikhael.</p>
   </footer>
 

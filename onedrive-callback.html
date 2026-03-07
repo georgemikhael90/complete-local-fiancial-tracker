@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OneDrive Sign-In</title>
+  <style>
+    body { font-family: sans-serif; display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; margin: 0; background: #f4efe7; color: #1c1a16; }
+    p { font-size: 1.1rem; color: #6b6258; }
+  </style>
+</head>
+<body>
+  <p>Signing in to OneDrive…</p>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search || "");
+      const payload = {
+        source: "fintracker-onedrive-auth",
+        code: params.get("code") || "",
+        state: params.get("state") || "",
+        error: params.get("error") || "",
+        errorDescription: params.get("error_description") || "",
+      };
+
+      if (window.opener) {
+        // Desktop popup flow — post message back and close
+        try {
+          window.opener.postMessage(payload, window.location.origin);
+        } catch (_) {}
+        window.close();
+      } else {
+        // iOS / redirect flow — navigate back to main app with params
+        const returnUrl = new URL("./index.html", window.location.href);
+        returnUrl.searchParams.set("_od_code", payload.code);
+        returnUrl.searchParams.set("_od_state", payload.state);
+        if (payload.error) {
+          returnUrl.searchParams.set("_od_error", payload.errorDescription || payload.error);
+        }
+        window.location.replace(returnUrl.toString());
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -20,6 +20,8 @@ const state = {
     tableColumnOrder: {},
     categories: {},
     lastSaved: null,
+    financeSubtab: "all",
+    oneDriveClientId: "",
   },
 };
 
@@ -133,6 +135,13 @@ const selectors = {
   applyFilter: document.getElementById("apply-filter"),
   clearFilter: document.getElementById("clear-filter"),
   lastSaved: document.getElementById("last-saved"),
+  oneDriveClientId: document.getElementById("onedrive-client-id"),
+  oneDriveConnect: document.getElementById("onedrive-connect"),
+  oneDriveSave: document.getElementById("onedrive-save"),
+  oneDriveLoad: document.getElementById("onedrive-load"),
+  oneDriveDisconnect: document.getElementById("onedrive-disconnect"),
+  oneDriveStatus: document.getElementById("onedrive-status"),
+  storageStatus: document.getElementById("storage-status"),
   tabs: Array.from(document.querySelectorAll(".tab")),
   tabPanels: Array.from(document.querySelectorAll(".tab-panel")),
   mortgageForm: document.getElementById("mortgage-form"),
@@ -427,6 +436,13 @@ const currency = new Intl.NumberFormat("en-US", {
 });
 
 const EXCEL_DEVELOPER_FOOTER = "Developed by George Mikhael, you can contact me for further improvement email me : georgemikhael@hotmail.co.uk";
+const ONEDRIVE_AUTH_KEY = "fintracker_onedrive_auth_v1";
+const ONEDRIVE_SCOPES = "openid profile offline_access User.Read Files.ReadWrite.AppFolder";
+const ONEDRIVE_AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+const ONEDRIVE_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const ONEDRIVE_FILE_PATH = "PersonalFinancialTracker/finance-data-latest.json";
+const ONEDRIVE_FILE_ENDPOINT = `https://graph.microsoft.com/v1.0/me/drive/special/approot:/${ONEDRIVE_FILE_PATH}:/content`;
+const ONEDRIVE_PROFILE_ENDPOINT = "https://graph.microsoft.com/v1.0/me?$select=displayName,userPrincipalName";
 
 const monthNames = [
   "January", "February", "March", "April", "May", "June",
@@ -441,6 +457,88 @@ const DEFAULT_FINANCE_CATEGORY_OPTIONS = {
   transfer: ["Transfer", "Savings Allocation", "Emergency Fund", "Investment Move"],
   recurring: ["Subscription", "Salary", "Rent", "Utilities", "Insurance", "Loan Payment", "Other Recurring"],
 };
+
+const oneDriveAuth = {
+  clientId: "",
+  accessToken: "",
+  refreshToken: "",
+  expiresAt: 0,
+  accountLabel: "",
+};
+
+// iOS / mobile detection helpers
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+function isMobile() {
+  return window.innerWidth <= 900 || isIOS();
+}
+
+// WKWebView detection — true when running inside the native iOS app
+const isInWebView = !!(
+  window.webkit &&
+  window.webkit.messageHandlers &&
+  window.webkit.messageHandlers.fileDownload
+);
+
+// File download — routes to native iOS share sheet when in WKWebView,
+// otherwise uses a standard browser blob-link download.
+function triggerDownload(blob, filename) {
+  if (isInWebView) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const base64 = (e.target.result || "").split(",")[1] || "";
+      window.webkit.messageHandlers.fileDownload.postMessage({
+        base64,
+        filename,
+        mimeType: blob.type || "application/octet-stream",
+      });
+      setStorageStatus(
+        `Storage: Ready to save ${filename}. Pick iCloud Drive, OneDrive, or On My iPhone in Files.`,
+        "success"
+      );
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
+  // Browser / PWA fallback
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 300);
+  setStorageStatus(`Storage: Downloaded ${filename}.`, "success");
+}
+
+// Excel workbook export — uses XLSX.write + triggerDownload in WKWebView
+// (XLSX.writeFile triggers a browser download that WKWebView cannot intercept)
+function exportWorkbook(workbook, filename) {
+  if (isInWebView) {
+    const xlsxData = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+    const blob = new Blob(
+      [xlsxData],
+      { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }
+    );
+    triggerDownload(blob, filename);
+    return;
+  }
+  XLSX.writeFile(workbook, filename);
+}
+
+function openLocalFilePicker(inputEl) {
+  if (!inputEl) return;
+  if (typeof inputEl.showPicker === "function") {
+    inputEl.showPicker();
+    return;
+  }
+  inputEl.click();
+}
 
 function uid() {
   return (crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -693,13 +791,18 @@ function syncFinanceFormHeights() {
     "transfer-form",
     "recurring-form",
   ];
-  const forms = targetFormIds.map((id) => document.getElementById(id)).filter((form) => form && financePanel.contains(form));
-  const panels = Array.from(new Set(forms.map((form) => form.closest(".panel")).filter(Boolean)));
-  if (!panels.length) return;
+  const forms = targetFormIds
+    .map((id) => document.getElementById(id))
+    .filter((form) => form && financePanel.contains(form));
+  const allPanels = Array.from(new Set(forms.map((form) => form.closest(".panel")).filter(Boolean)));
+  if (!allPanels.length) return;
 
-  panels.forEach((panel) => {
+  allPanels.forEach((panel) => {
     panel.style.minHeight = "";
   });
+
+  const panels = allPanels.filter((panel) => !panel.classList.contains("finance-section-hidden"));
+  if (!panels.length) return;
 
   const tallestPanelHeight = Math.max(...panels.map((panel) => panel.scrollHeight), 0);
   if (tallestPanelHeight <= 0) return;
@@ -724,6 +827,403 @@ function todayDateInput() {
   const offset = now.getTimezoneOffset();
   const local = new Date(now.getTime() - offset * 60000);
   return local.toISOString().slice(0, 10);
+}
+
+function setStorageStatus(message, tone) {
+  if (!selectors.storageStatus) return;
+  selectors.storageStatus.textContent = message;
+  selectors.storageStatus.classList.remove("meta-error", "meta-success");
+  if (tone === "error") selectors.storageStatus.classList.add("meta-error");
+  if (tone === "success") selectors.storageStatus.classList.add("meta-success");
+}
+
+function setOneDriveStatus(message, tone) {
+  if (!selectors.oneDriveStatus) return;
+  selectors.oneDriveStatus.textContent = message;
+  selectors.oneDriveStatus.classList.remove("meta-error", "meta-success");
+  if (tone === "error") selectors.oneDriveStatus.classList.add("meta-error");
+  if (tone === "success") selectors.oneDriveStatus.classList.add("meta-success");
+}
+
+function updateOneDriveUiState() {
+  const hasClientId = Boolean(String(oneDriveAuth.clientId || "").trim());
+  const isConnected = Boolean(String(oneDriveAuth.refreshToken || oneDriveAuth.accessToken || "").trim());
+  if (selectors.oneDriveSave) selectors.oneDriveSave.disabled = !hasClientId;
+  if (selectors.oneDriveLoad) selectors.oneDriveLoad.disabled = !hasClientId;
+  if (selectors.oneDriveDisconnect) selectors.oneDriveDisconnect.disabled = !isConnected;
+}
+
+function persistOneDriveAuth() {
+  try {
+    localStorage.setItem(ONEDRIVE_AUTH_KEY, JSON.stringify(oneDriveAuth));
+  } catch {
+    setOneDriveStatus("OneDrive token storage is blocked by the browser.", "error");
+  }
+}
+
+function loadOneDriveAuth() {
+  try {
+    const raw = localStorage.getItem(ONEDRIVE_AUTH_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      oneDriveAuth.clientId = String(parsed.clientId || "");
+      oneDriveAuth.accessToken = String(parsed.accessToken || "");
+      oneDriveAuth.refreshToken = String(parsed.refreshToken || "");
+      oneDriveAuth.expiresAt = Number(parsed.expiresAt || 0);
+      oneDriveAuth.accountLabel = String(parsed.accountLabel || "");
+    }
+  } catch {
+    oneDriveAuth.clientId = "";
+    oneDriveAuth.accessToken = "";
+    oneDriveAuth.refreshToken = "";
+    oneDriveAuth.expiresAt = 0;
+    oneDriveAuth.accountLabel = "";
+  }
+  if (!oneDriveAuth.clientId && state.settings.oneDriveClientId) {
+    oneDriveAuth.clientId = String(state.settings.oneDriveClientId || "").trim();
+  }
+  if (selectors.oneDriveClientId) {
+    selectors.oneDriveClientId.value = oneDriveAuth.clientId || "";
+  }
+  if (oneDriveAuth.refreshToken || oneDriveAuth.accessToken) {
+    const label = oneDriveAuth.accountLabel || "Signed in";
+    setOneDriveStatus(`OneDrive: ${label}`, "success");
+  } else if (oneDriveAuth.clientId) {
+    setOneDriveStatus("OneDrive: Client ID ready. Tap Connect OneDrive.");
+  } else {
+    setOneDriveStatus("OneDrive: Not connected");
+  }
+  updateOneDriveUiState();
+}
+
+function getOneDriveClientId() {
+  const fromInput = selectors.oneDriveClientId ? String(selectors.oneDriveClientId.value || "").trim() : "";
+  if (fromInput) return fromInput;
+  return String(oneDriveAuth.clientId || "").trim();
+}
+
+function toBase64Url(uint8) {
+  const bytes = uint8 instanceof Uint8Array ? uint8 : new Uint8Array(uint8);
+  let binary = "";
+  bytes.forEach((byte) => {
+    binary += String.fromCharCode(byte);
+  });
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function buildPkcePair() {
+  const random = new Uint8Array(64);
+  crypto.getRandomValues(random);
+  const verifier = toBase64Url(random);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = toBase64Url(new Uint8Array(digest));
+  return { verifier, challenge };
+}
+
+function buildOneDriveRedirectUri() {
+  return new URL("./onedrive-callback.html", window.location.href).toString();
+}
+
+function waitForOneDriveAuthCode(popup, expectedState) {
+  return new Promise((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("OneDrive login timed out. Please try again."));
+    }, 180000);
+
+    const closePollId = window.setInterval(() => {
+      if (popup.closed) {
+        cleanup();
+        reject(new Error("OneDrive login window was closed."));
+      }
+    }, 400);
+
+    function cleanup() {
+      window.clearTimeout(timeoutId);
+      window.clearInterval(closePollId);
+      window.removeEventListener("message", onMessage);
+    }
+
+    function onMessage(event) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data || {};
+      if (data.source !== "fintracker-onedrive-auth") return;
+      cleanup();
+      if (data.state !== expectedState) {
+        reject(new Error("OneDrive sign-in state check failed. Please retry."));
+        return;
+      }
+      if (data.error) {
+        reject(new Error(data.errorDescription || data.error));
+        return;
+      }
+      if (!data.code) {
+        reject(new Error("OneDrive sign-in did not return an authorization code."));
+        return;
+      }
+      resolve(String(data.code));
+    }
+
+    window.addEventListener("message", onMessage);
+  });
+}
+
+function startOneDriveRedirectFlow(clientId, authorizeUrl, verifier, stateToken) {
+  // Store PKCE state for when we return from the OAuth redirect
+  try {
+    sessionStorage.setItem("_od_verifier", verifier);
+    sessionStorage.setItem("_od_state", stateToken);
+    sessionStorage.setItem("_od_client_id", clientId);
+  } catch (_) { /* ignore storage errors */ }
+  window.location.href = authorizeUrl.toString();
+  // Page navigates away — return a never-resolving promise
+  return new Promise(() => {});
+}
+
+async function requestOneDriveAuthorizationCode(clientId) {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error("Secure browser crypto APIs are required for OneDrive sign-in.");
+  }
+  const { verifier, challenge } = await buildPkcePair();
+  const stateTokenBytes = new Uint8Array(24);
+  crypto.getRandomValues(stateTokenBytes);
+  const stateToken = toBase64Url(stateTokenBytes);
+  const redirectUri = buildOneDriveRedirectUri();
+
+  const authorizeUrl = new URL(ONEDRIVE_AUTH_URL);
+  authorizeUrl.searchParams.set("client_id", clientId);
+  authorizeUrl.searchParams.set("response_type", "code");
+  authorizeUrl.searchParams.set("redirect_uri", redirectUri);
+  authorizeUrl.searchParams.set("response_mode", "query");
+  authorizeUrl.searchParams.set("scope", ONEDRIVE_SCOPES);
+  authorizeUrl.searchParams.set("code_challenge", challenge);
+  authorizeUrl.searchParams.set("code_challenge_method", "S256");
+  authorizeUrl.searchParams.set("state", stateToken);
+  authorizeUrl.searchParams.set("prompt", "select_account");
+
+  // Native WKWebView: delegate auth to Swift's ASWebAuthenticationSession
+  if (isInWebView && window.webkit.messageHandlers.oneDriveAuth) {
+    authorizeUrl.searchParams.set("redirect_uri", "fintracker://auth/callback");
+    return new Promise((resolve, reject) => {
+      window.__oneDriveAuthResolve = (code) => {
+        delete window.__oneDriveAuthResolve;
+        delete window.__oneDriveAuthReject;
+        resolve({ code, verifier, redirectUri: "fintracker://auth/callback" });
+      };
+      window.__oneDriveAuthReject = (errorMsg) => {
+        delete window.__oneDriveAuthResolve;
+        delete window.__oneDriveAuthReject;
+        reject(new Error(errorMsg));
+      };
+      window.webkit.messageHandlers.oneDriveAuth.postMessage({
+        authUrl: authorizeUrl.toString(),
+        expectedState: stateToken
+      });
+    });
+  }
+
+  // On iOS, popups are blocked after async work — use redirect flow
+  if (isIOS()) {
+    return startOneDriveRedirectFlow(clientId, authorizeUrl, verifier, stateToken);
+  }
+
+  const popup = window.open(authorizeUrl.toString(), "fintracker-onedrive", "width=500,height=740");
+  if (!popup) {
+    // Popup blocked on desktop too — fall back to redirect flow
+    return startOneDriveRedirectFlow(clientId, authorizeUrl, verifier, stateToken);
+  }
+
+  const code = await waitForOneDriveAuthCode(popup, stateToken);
+  return { code, verifier, redirectUri };
+}
+
+// Called on startup: complete OneDrive sign-in after redirect from callback page
+async function handleOneDriveRedirectReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get("_od_code");
+  const returnedState = params.get("_od_state");
+  const returnedError = params.get("_od_error");
+
+  if (!code && !returnedState && !returnedError) return;
+
+  // Clean the URL so it doesn't persist on refresh
+  window.history.replaceState({}, "", window.location.pathname);
+
+  if (returnedError) {
+    setOneDriveStatus(`OneDrive: ${returnedError}`, "error");
+    updateOneDriveUiState();
+    return;
+  }
+
+  let storedVerifier, storedState, storedClientId;
+  try {
+    storedVerifier = sessionStorage.getItem("_od_verifier") || "";
+    storedState = sessionStorage.getItem("_od_state") || "";
+    storedClientId = sessionStorage.getItem("_od_client_id") || "";
+    sessionStorage.removeItem("_od_verifier");
+    sessionStorage.removeItem("_od_state");
+    sessionStorage.removeItem("_od_client_id");
+  } catch (_) { /* ignore */ }
+
+  if (!storedState || returnedState !== storedState) {
+    setOneDriveStatus("OneDrive: Security check failed. Please retry.", "error");
+    updateOneDriveUiState();
+    return;
+  }
+
+  const clientId = storedClientId || state.settings.oneDriveClientId;
+  if (!clientId) {
+    setOneDriveStatus("OneDrive: Client ID missing. Please re-enter it.", "error");
+    updateOneDriveUiState();
+    return;
+  }
+
+  try {
+    const redirectUri = buildOneDriveRedirectUri();
+    const tokenPayload = await requestOneDriveToken({
+      client_id: clientId,
+      grant_type: "authorization_code",
+      code: code,
+      redirect_uri: redirectUri,
+      code_verifier: storedVerifier,
+    });
+    applyOneDriveTokenPayload(tokenPayload, clientId);
+    await fetchOneDriveProfile();
+    const label = oneDriveAuth.accountLabel || "Signed in";
+    setOneDriveStatus(`OneDrive: ${label}`, "success");
+    updateOneDriveUiState();
+  } catch (error) {
+    setOneDriveStatus(`OneDrive: ${getErrorMessage(error, "Connection failed.")}`, "error");
+    updateOneDriveUiState();
+  }
+}
+
+async function requestOneDriveToken(params) {
+  const body = new URLSearchParams(params);
+  const response = await fetch(ONEDRIVE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(payload.error_description || payload.error || "OneDrive token request failed.");
+  }
+  return payload;
+}
+
+function applyOneDriveTokenPayload(tokenPayload, clientId) {
+  oneDriveAuth.clientId = clientId;
+  oneDriveAuth.accessToken = String(tokenPayload.access_token || "");
+  if (tokenPayload.refresh_token) {
+    oneDriveAuth.refreshToken = String(tokenPayload.refresh_token || "");
+  }
+  const expiresIn = Math.max(60, Number(tokenPayload.expires_in || 3600));
+  oneDriveAuth.expiresAt = Date.now() + (expiresIn - 30) * 1000;
+  state.settings.oneDriveClientId = clientId;
+  persistOneDriveAuth();
+  saveState();
+}
+
+function isOneDriveTokenActive() {
+  return Boolean(oneDriveAuth.accessToken) && Date.now() < Number(oneDriveAuth.expiresAt || 0);
+}
+
+async function refreshOneDriveAccessToken() {
+  if (!oneDriveAuth.refreshToken || !oneDriveAuth.clientId) return false;
+  try {
+    const tokenPayload = await requestOneDriveToken({
+      client_id: oneDriveAuth.clientId,
+      grant_type: "refresh_token",
+      refresh_token: oneDriveAuth.refreshToken,
+      scope: ONEDRIVE_SCOPES,
+    });
+    applyOneDriveTokenPayload(tokenPayload, oneDriveAuth.clientId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchOneDriveProfile() {
+  if (!oneDriveAuth.accessToken) return;
+  const response = await fetch(ONEDRIVE_PROFILE_ENDPOINT, {
+    headers: { Authorization: `Bearer ${oneDriveAuth.accessToken}` },
+  });
+  if (!response.ok) return;
+  const payload = await response.json().catch(() => ({}));
+  oneDriveAuth.accountLabel = String(payload.displayName || payload.userPrincipalName || "Signed in");
+  persistOneDriveAuth();
+}
+
+async function ensureOneDriveAccessToken(interactive) {
+  const clientId = getOneDriveClientId();
+  if (!clientId) {
+    throw new Error("Paste your Azure App Client ID first.");
+  }
+  oneDriveAuth.clientId = clientId;
+  state.settings.oneDriveClientId = clientId;
+  persistOneDriveAuth();
+  saveState();
+
+  if (isOneDriveTokenActive()) return oneDriveAuth.accessToken;
+  if (await refreshOneDriveAccessToken()) return oneDriveAuth.accessToken;
+  if (!interactive) {
+    throw new Error("OneDrive session expired. Connect again.");
+  }
+
+  setOneDriveStatus("OneDrive: Waiting for sign-in...", "success");
+  const { code, verifier, redirectUri } = await requestOneDriveAuthorizationCode(clientId);
+  const tokenPayload = await requestOneDriveToken({
+    client_id: clientId,
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    code_verifier: verifier,
+    scope: ONEDRIVE_SCOPES,
+  });
+  applyOneDriveTokenPayload(tokenPayload, clientId);
+  await fetchOneDriveProfile();
+  const label = oneDriveAuth.accountLabel || "Signed in";
+  setOneDriveStatus(`OneDrive: ${label}`, "success");
+  updateOneDriveUiState();
+  return oneDriveAuth.accessToken;
+}
+
+async function oneDriveFetch(url, options, interactive) {
+  let token = await ensureOneDriveAccessToken(interactive);
+  let response = await fetch(url, {
+    ...(options || {}),
+    headers: {
+      ...((options && options.headers) || {}),
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (response.status === 401 && await refreshOneDriveAccessToken()) {
+    token = oneDriveAuth.accessToken;
+    response = await fetch(url, {
+      ...(options || {}),
+      headers: {
+        ...((options && options.headers) || {}),
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  }
+  return response;
+}
+
+function clearOneDriveSession() {
+  const keepClientId = getOneDriveClientId();
+  oneDriveAuth.clientId = keepClientId;
+  oneDriveAuth.accessToken = "";
+  oneDriveAuth.refreshToken = "";
+  oneDriveAuth.expiresAt = 0;
+  oneDriveAuth.accountLabel = "";
+  state.settings.oneDriveClientId = keepClientId;
+  persistOneDriveAuth();
+  saveState();
+  setOneDriveStatus("OneDrive: Not connected");
+  updateOneDriveUiState();
 }
 
 function formatDateTime(value) {
@@ -1242,6 +1742,12 @@ function loadState() {
   try {
     const data = JSON.parse(raw);
     applyData(data);
+    if (typeof state.settings.oneDriveClientId !== "string") {
+      state.settings.oneDriveClientId = "";
+    }
+    if (typeof state.settings.financeSubtab !== "string" || !state.settings.financeSubtab.trim()) {
+      state.settings.financeSubtab = "all";
+    }
     if (state.mortgage && !state.mortgage.scheduleOverrides) {
       state.mortgage.scheduleOverrides = {};
     }
@@ -1379,6 +1885,77 @@ function getAccountBalanceFromEntries(accountId, entries, includeOpening) {
     }, 0);
   const adjustmentSign = account.type === "credit" ? -1 : 1;
   return openingSign * opening + incomeTotal - expenseTotal + adjustmentSign * adjustmentTotal;
+}
+
+function getTransactionBalanceDelta(entry) {
+  if (!entry || entry.excludeFromAccounts) return 0;
+  const amount = Number(entry.amount || 0);
+  if (!Number.isFinite(amount)) return 0;
+  if (entry.type === "income") return amount;
+  if (entry.type === "expense") return -amount;
+  return 0;
+}
+
+function getAdjustmentBalanceDelta(entry, account) {
+  if (!entry || !account) return 0;
+  const amount = Number(entry.amount || 0);
+  if (!Number.isFinite(amount)) return 0;
+  const directionSign = entry.direction === "decrease" ? -1 : 1;
+  const accountSign = account.type === "credit" ? -1 : 1;
+  return directionSign * amount * accountSign;
+}
+
+function getLedgerSortMeta(entry) {
+  const effectiveSource = entry && entry.effectiveDate ? `${entry.effectiveDate}T00:00:00` : "";
+  const primaryDate = new Date(effectiveSource || entry?.datetime || entry?.dateTime || entry?.date || 0);
+  const secondaryDate = new Date(entry?.datetime || entry?.dateTime || entry?.date || effectiveSource || 0);
+  const createdDate = new Date(entry?.createdAt || 0);
+  const primary = Number.isNaN(primaryDate.getTime()) ? 0 : primaryDate.getTime();
+  const secondary = Number.isNaN(secondaryDate.getTime()) ? primary : secondaryDate.getTime();
+  const created = Number.isNaN(createdDate.getTime()) ? 0 : createdDate.getTime();
+  return { primary, secondary, created };
+}
+
+function getTransactionBalanceSnapshots() {
+  const runningBalances = new Map(
+    state.accounts.map((account) => {
+      const openingSign = account.type === "credit" ? -1 : 1;
+      return [account.id, openingSign * Number(account.openingBalance || 0)];
+    })
+  );
+  const ledgerEntries = [
+    ...state.transactions.map((entry) => ({ kind: "transaction", entry })),
+    ...state.adjustments.map((entry) => ({ kind: "adjustment", entry })),
+  ].filter((item) => item.entry && item.entry.accountId);
+
+  ledgerEntries.sort((a, b) => {
+    const aMeta = getLedgerSortMeta(a.entry);
+    const bMeta = getLedgerSortMeta(b.entry);
+    if (aMeta.primary !== bMeta.primary) return aMeta.primary - bMeta.primary;
+    if (aMeta.secondary !== bMeta.secondary) return aMeta.secondary - bMeta.secondary;
+    if (aMeta.created !== bMeta.created) return aMeta.created - bMeta.created;
+    if (a.kind !== b.kind) return a.kind.localeCompare(b.kind);
+    return String(a.entry.id || "").localeCompare(String(b.entry.id || ""));
+  });
+
+  const snapshots = new Map();
+  ledgerEntries.forEach((item) => {
+    const account = getAccountById(item.entry.accountId);
+    if (!account) return;
+    const openingSign = account.type === "credit" ? -1 : 1;
+    const current = runningBalances.has(account.id)
+      ? runningBalances.get(account.id)
+      : openingSign * Number(account.openingBalance || 0);
+    const delta = item.kind === "transaction"
+      ? getTransactionBalanceDelta(item.entry)
+      : getAdjustmentBalanceDelta(item.entry, account);
+    const next = current + delta;
+    if (item.kind === "transaction") {
+      snapshots.set(item.entry.id, { before: current, after: next });
+    }
+    runningBalances.set(account.id, next);
+  });
+  return snapshots;
 }
 
 function resetForms() {
@@ -1571,11 +2148,19 @@ function getFilteredAdjustments() {
 function renderTransactions(type) {
   const target = type === "income" ? selectors.incomeTable : selectors.expenseTable;
   const tableId = type === "income" ? "income-table" : "expense-table";
+  const balanceSnapshots = getTransactionBalanceSnapshots();
   const rows = getFilteredTransactions(type)
     .sort((a, b) => new Date(b.datetime) - new Date(a.datetime))
     .map((entry) => {
       const account = getAccountById(entry.accountId);
       const accountName = account ? account.name : "(deleted)";
+      const balanceSnapshot = balanceSnapshots.get(entry.id);
+      const beforeBalance = balanceSnapshot && Number.isFinite(balanceSnapshot.before)
+        ? currency.format(balanceSnapshot.before)
+        : "-";
+      const afterBalance = balanceSnapshot && Number.isFinite(balanceSnapshot.after)
+        ? currency.format(balanceSnapshot.after)
+        : "-";
       const amount = currency.format(Number(entry.amount));
       const baseCategory = String(entry.category || "Uncategorized");
       const subCategory = normalizeSubCategory(entry.subCategory);
@@ -1590,6 +2175,8 @@ function renderTransactions(type) {
           baseCategory,
           subCategory || "-",
           accountName,
+          beforeBalance,
+          afterBalance,
           entryDate,
           effectiveDate,
           lastEdit,
@@ -1601,6 +2188,8 @@ function renderTransactions(type) {
           <td>${categoryLabel}</td>
           <td>${subCategory || "-"}</td>
           <td>${accountName}</td>
+          <td>${beforeBalance}</td>
+          <td>${afterBalance}</td>
           <td>${entryDate}</td>
           <td>${effectiveDate}</td>
           <td>${lastEdit}</td>
@@ -2081,7 +2670,173 @@ function setActiveTab(tabId) {
   selectors.tabPanels.forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.panel === tabId);
   });
-  if (tabId === "finance") requestAnimationFrame(syncFinanceFormHeights);
+  if (tabId === "finance") {
+    applyFinanceSubtab(state.settings.financeSubtab || "all", { persist: false, scroll: false });
+    requestAnimationFrame(syncFinanceFormHeights);
+  }
+}
+
+const TRACKER_SECTION_NAV_CONFIG = {
+  finance: { mode: "filter", title: "Finance Subtabs" },
+};
+
+function slugifySection(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "") || "section";
+}
+
+function getSectionNavLabel(panelId, heading) {
+  const clean = String(heading || "").trim();
+  if (panelId === "finance") {
+    const financeMap = {
+      Accounts: "Accounts",
+      Income: "Income",
+      Expenses: "Expenses",
+      "Account Changes": "Changes",
+      "Credit Payments": "Credit",
+      Transfers: "Transfers",
+      "Recurring Items": "Recurring",
+      Charts: "Charts",
+    };
+    return financeMap[clean] || clean;
+  }
+  const quickMap = {
+    "Mortgage Inputs": "Inputs",
+    "Mortgage Charts": "Charts",
+    "Payment Schedule": "Schedule",
+    "Mortgage Payments": "Payments",
+    "Auto Loan Inputs": "Inputs",
+    "Auto Loan Charts": "Charts",
+    "Auto Loan Payments": "Payments",
+    "Auto Loan Payment Schedule": "Schedule",
+    "Student Loan Inputs": "Inputs",
+    "Student Loan Charts": "Charts",
+    "Student Loan Payments": "Payments",
+    "Student Loan Schedule": "Schedule",
+  };
+  return quickMap[clean] || clean;
+}
+
+function setTrackerSubtabActive(panelId, target) {
+  const buttons = document.querySelectorAll(`.tracker-subtabs-shell[data-panel="${panelId}"] .tracker-subtab`);
+  buttons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.target === target);
+  });
+}
+
+function applyFinanceSubtab(target, options = {}) {
+  const { persist = false, scroll = false } = options;
+  const panel = document.querySelector('.tab-panel[data-panel="finance"]');
+  if (!panel) return;
+  const sections = Array.from(panel.querySelectorAll(':scope > section.panel[data-nav-section]'));
+  if (!sections.length) return;
+
+  const allowedTargets = new Set(["all", ...sections.map((section) => section.dataset.navSection)]);
+  const nextTarget = allowedTargets.has(target) ? target : "all";
+
+  sections.forEach((section) => {
+    const matches = nextTarget === "all" || section.dataset.navSection === nextTarget;
+    section.classList.toggle("finance-section-hidden", !matches);
+    section.classList.toggle("finance-section-focus", nextTarget !== "all" && section.dataset.navSection === nextTarget);
+  });
+
+  setTrackerSubtabActive("finance", nextTarget);
+
+  if (persist) {
+    state.settings.financeSubtab = nextTarget;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Ignore persistence errors so navigation still works.
+    }
+  }
+
+  if (scroll && nextTarget !== "all") {
+    const activeSection = sections.find((section) => section.dataset.navSection === nextTarget);
+    if (activeSection) activeSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  if (panel.classList.contains("active")) {
+    requestAnimationFrame(syncFinanceFormHeights);
+  }
+}
+
+function buildTrackerSectionNav(panelId, config) {
+  const panel = document.querySelector(`.tab-panel[data-panel="${panelId}"]`);
+  if (!panel) return;
+  if (panel.querySelector(`.tracker-subtabs-shell[data-panel="${panelId}"]`)) return;
+
+  const sections = Array.from(panel.querySelectorAll(":scope > section.panel"))
+    .filter((section) => section.querySelector(".panel-header h3"));
+  if (!sections.length) return;
+
+  const shell = document.createElement("div");
+  shell.className = "tracker-subtabs-shell";
+  shell.dataset.panel = panelId;
+
+  const title = document.createElement("p");
+  title.className = "tracker-subtabs-title";
+  title.textContent = config.title;
+  shell.appendChild(title);
+
+  const nav = document.createElement("div");
+  nav.className = "tracker-subtabs";
+  nav.setAttribute("role", "tablist");
+  shell.appendChild(nav);
+
+  if (config.mode === "filter") {
+    const allButton = document.createElement("button");
+    allButton.type = "button";
+    allButton.className = "ghost tracker-subtab";
+    allButton.dataset.target = "all";
+    allButton.textContent = "All";
+    nav.appendChild(allButton);
+  }
+
+  sections.forEach((section, index) => {
+    const heading = section.querySelector(".panel-header h3");
+    const headingText = heading ? heading.textContent.trim() : `Section ${index + 1}`;
+    const navSectionId = `${panelId}-${slugifySection(headingText)}-${index + 1}`;
+    section.dataset.navSection = navSectionId;
+    section.classList.add("tracker-section");
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost tracker-subtab";
+    button.dataset.target = navSectionId;
+    button.textContent = getSectionNavLabel(panelId, headingText);
+    nav.appendChild(button);
+  });
+
+  panel.insertBefore(shell, panel.firstChild);
+
+  nav.addEventListener("click", (event) => {
+    const button = event.target.closest(".tracker-subtab");
+    if (!button) return;
+    const target = button.dataset.target;
+    if (!target) return;
+
+    if (config.mode === "filter") {
+      applyFinanceSubtab(target, { persist: true, scroll: true });
+      return;
+    }
+
+    setTrackerSubtabActive(panelId, target);
+    const section = sections.find((item) => item.dataset.navSection === target);
+    if (section) section.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  const firstTarget = config.mode === "filter" ? "all" : sections[0].dataset.navSection;
+  if (firstTarget) setTrackerSubtabActive(panelId, firstTarget);
+}
+
+function initTrackerSectionNavigation() {
+  Object.entries(TRACKER_SECTION_NAV_CONFIG).forEach(([panelId, config]) => {
+    buildTrackerSectionNav(panelId, config);
+  });
+  applyFinanceSubtab(state.settings.financeSubtab || "all", { persist: false, scroll: false });
 }
 
 function monthKeyFromDate(date) {
@@ -3367,7 +4122,7 @@ function exportMortgageSchedule() {
   Object.entries(plannerSheets).forEach(([name, sheet]) => XLSX.utils.book_append_sheet(workbook, sheet, name));
   XLSX.utils.book_append_sheet(workbook, changesSheet, "MortgageChanges");
   const timestamp = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(workbook, `mortgage-schedule-${timestamp}.xlsx`);
+  exportWorkbook(workbook, `mortgage-schedule-${timestamp}.xlsx`);
 }
 
 function getMortgageProjectionInput() {
@@ -4332,7 +5087,7 @@ function exportToExcel() {
   XLSX.utils.book_append_sheet(workbook, settingsSheet, "Settings");
 
   const timestamp = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(workbook, `finance-tracker-${timestamp}.xlsx`);
+  exportWorkbook(workbook, `finance-tracker-${timestamp}.xlsx`);
 }
 
 function importFromExcel(file) {
@@ -4630,6 +5385,7 @@ function importFromExcel(file) {
     if (state.studentLoan) populateStudentLoanForm();
     populateFinancialPlannerForms();
     renderAll();
+    setStorageStatus(`Storage: Imported ${file.name}.`, "success");
   };
   reader.readAsArrayBuffer(file);
 }
@@ -4637,13 +5393,27 @@ function importFromExcel(file) {
 function exportToJson() {
   const data = JSON.stringify(state, null, 2);
   const blob = new Blob([data], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
   const timestamp = new Date().toISOString().slice(0, 10);
-  link.href = url;
-  link.download = `finance-data-${timestamp}.json`;
-  link.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(blob, `finance-data-${timestamp}.json`);
+}
+
+function applyImportedStateData(data) {
+  applyData(data || {});
+  saveState();
+  resetForms();
+  populateFilterOptions();
+  if (state.autoLoan) populateAutoLoanForm();
+  if (state.studentLoan) populateStudentLoanForm();
+  populateFinancialPlannerForms();
+  renderAll();
+  const projection = getMortgageProjectionInput();
+  if (projection) {
+    const schedule = calculateMortgageSchedule(projection);
+    renderMortgage(schedule, projection);
+  }
+  renderMortgageRateTable();
+  updateMortgageOptionalFields();
+  renderEscrowItems();
 }
 
 function importFromJson(file) {
@@ -4651,27 +5421,85 @@ function importFromJson(file) {
   reader.onload = (event) => {
     try {
       const data = JSON.parse(event.target.result);
-      applyData(data || {});
-      saveState();
-      resetForms();
-      populateFilterOptions();
-      if (state.autoLoan) populateAutoLoanForm();
-      if (state.studentLoan) populateStudentLoanForm();
-      populateFinancialPlannerForms();
-      renderAll();
-      const projection = getMortgageProjectionInput();
-      if (projection) {
-        const schedule = calculateMortgageSchedule(projection);
-        renderMortgage(schedule, projection);
-      }
-      renderMortgageRateTable();
-      updateMortgageOptionalFields();
-      renderEscrowItems();
+      applyImportedStateData(data);
+      setStorageStatus(`Storage: Loaded ${file.name}.`, "success");
     } catch {
       alert("Invalid JSON file.");
+      setStorageStatus("Storage: Invalid JSON file selected.", "error");
     }
   };
   reader.readAsText(file);
+}
+
+function getErrorMessage(error, fallback) {
+  if (!error) return fallback;
+  if (typeof error === "string") return error;
+  if (error.message) return String(error.message);
+  return fallback;
+}
+
+async function connectOneDrive() {
+  try {
+    const accessToken = await ensureOneDriveAccessToken(true);
+    if (!accessToken) throw new Error("Unable to establish a OneDrive session.");
+    if (!oneDriveAuth.accountLabel) await fetchOneDriveProfile();
+    const label = oneDriveAuth.accountLabel || "Signed in";
+    setOneDriveStatus(`OneDrive: ${label}`, "success");
+    updateOneDriveUiState();
+  } catch (error) {
+    setOneDriveStatus(`OneDrive: ${getErrorMessage(error, "Connection failed.")}`, "error");
+    updateOneDriveUiState();
+  }
+}
+
+async function saveToOneDriveCloud() {
+  try {
+    setOneDriveStatus("OneDrive: Uploading backup...", "success");
+    const response = await oneDriveFetch(
+      ONEDRIVE_FILE_ENDPOINT,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(state, null, 2),
+      },
+      true
+    );
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || "Cloud save failed.");
+    }
+    const now = new Date().toLocaleString();
+    const label = oneDriveAuth.accountLabel || "Connected";
+    setOneDriveStatus(`OneDrive: Saved at ${now} (${label})`, "success");
+    updateOneDriveUiState();
+  } catch (error) {
+    setOneDriveStatus(`OneDrive: ${getErrorMessage(error, "Cloud save failed.")}`, "error");
+    updateOneDriveUiState();
+  }
+}
+
+async function loadFromOneDriveCloud() {
+  const ok = confirm("Load from OneDrive and replace local data on this phone?");
+  if (!ok) return;
+  try {
+    setOneDriveStatus("OneDrive: Downloading backup...", "success");
+    const response = await oneDriveFetch(ONEDRIVE_FILE_ENDPOINT, { method: "GET" }, true);
+    if (response.status === 404) {
+      throw new Error("No cloud file found yet. Use Save to OneDrive first.");
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({}));
+      throw new Error(payload.error?.message || "Cloud load failed.");
+    }
+    const payload = await response.json();
+    applyImportedStateData(payload);
+    const now = new Date().toLocaleString();
+    setOneDriveStatus(`OneDrive: Loaded at ${now}`, "success");
+    updateOneDriveUiState();
+  } catch (error) {
+    setOneDriveStatus(`OneDrive: ${getErrorMessage(error, "Cloud load failed.")}`, "error");
+    updateOneDriveUiState();
+  }
 }
 
 selectors.accountForm.addEventListener("submit", (event) => {
@@ -5195,12 +6023,14 @@ if (selectors.newUserButton) {
     const ok = confirm("Start a new user? This will clear all saved data.");
     if (!ok) return;
     localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(ONEDRIVE_AUTH_KEY);
     location.reload();
   });
 }
 
 selectors.importButton.addEventListener("click", () => {
-  selectors.importFile.click();
+  setStorageStatus("Storage: Select an Excel file from Files.", "success");
+  openLocalFilePicker(selectors.importFile);
 });
 
 selectors.importFile.addEventListener("change", (event) => {
@@ -5217,7 +6047,8 @@ if (selectors.exportJsonButton) {
 
 if (selectors.importJsonButton) {
   selectors.importJsonButton.addEventListener("click", () => {
-    selectors.importJsonFile.click();
+    setStorageStatus("Storage: Select a JSON backup from Files.", "success");
+    openLocalFilePicker(selectors.importJsonFile);
   });
 }
 
@@ -5226,6 +6057,44 @@ if (selectors.importJsonFile) {
     const file = event.target.files[0];
     if (file) importFromJson(file);
     selectors.importJsonFile.value = "";
+  });
+}
+
+if (selectors.oneDriveClientId) {
+  selectors.oneDriveClientId.addEventListener("change", () => {
+    const value = String(selectors.oneDriveClientId.value || "").trim();
+    oneDriveAuth.clientId = value;
+    state.settings.oneDriveClientId = value;
+    persistOneDriveAuth();
+    saveState();
+    updateOneDriveUiState();
+    if (!value) {
+      setOneDriveStatus("OneDrive: Paste your Azure App Client ID to connect.");
+    }
+  });
+}
+
+if (selectors.oneDriveConnect) {
+  selectors.oneDriveConnect.addEventListener("click", () => {
+    connectOneDrive();
+  });
+}
+
+if (selectors.oneDriveSave) {
+  selectors.oneDriveSave.addEventListener("click", () => {
+    saveToOneDriveCloud();
+  });
+}
+
+if (selectors.oneDriveLoad) {
+  selectors.oneDriveLoad.addEventListener("click", () => {
+    loadFromOneDriveCloud();
+  });
+}
+
+if (selectors.oneDriveDisconnect) {
+  selectors.oneDriveDisconnect.addEventListener("click", () => {
+    clearOneDriveSession();
   });
 }
 
@@ -6146,6 +7015,8 @@ initColumnDragAndDrop();
 initColumnFilters();
 initCategoryActionControls();
 loadState();
+initTrackerSectionNavigation();
+loadOneDriveAuth();
 initFinanceCategorySelects();
 applyTheme(state.settings.theme || "sunrise");
 populateFilterOptions();
@@ -6205,9 +7076,39 @@ if (selectors.escrowSubmit) {
 renderCreditPayments();
 renderTransfers();
 
-if ("serviceWorker" in navigator) {
+if (selectors.storageStatus) {
+  setStorageStatus(
+    "Storage: Save/Load opens Files so you can choose iCloud Drive, OneDrive, or On My iPhone."
+  );
+}
+
+// Service workers require https:// or localhost — skip registration in WKWebView (file://)
+if (!isInWebView && "serviceWorker" in navigator) {
   navigator.serviceWorker.register("./service-worker.js");
 }
+
+// Handle return from OneDrive OAuth redirect (iOS / popup-blocked flow)
+handleOneDriveRedirectReturn();
+
+// Mobile "Tools & Settings" toggle
+(function () {
+  const toggle = document.getElementById("mobile-tools-toggle");
+  const body = document.getElementById("mobile-tools-body");
+  if (!toggle || !body) return;
+
+  toggle.addEventListener("click", () => {
+    const isOpen = body.classList.toggle("open");
+    toggle.setAttribute("aria-expanded", String(isOpen));
+  });
+
+  // On desktop resize to mobile, keep state clean
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 720 && body.classList.contains("open")) {
+      body.classList.remove("open");
+      toggle.setAttribute("aria-expanded", "false");
+    }
+  });
+})();
 
 if (selectors.mortgageAutoAllocate) {
   selectors.mortgageAutoAllocate.addEventListener("change", () => {
