@@ -120,3 +120,10 @@ Use one of these approaches:
 - `manifest.json`, `service-worker.js` - PWA metadata/offline behavior
 - `icons/` - app and UI icons
 - `vendor/` - third-party client libraries
+
+## Marketing Assets
+
+- LinkedIn launch package:
+  - `marketing/linkedin/LINKEDIN_POST_PACKAGE.md`
+- Theme screenshots (laptop + iOS views):
+  - `marketing/linkedin/screenshots/`
