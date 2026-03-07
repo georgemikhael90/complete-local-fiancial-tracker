@@ -164,6 +164,18 @@
           <input type="number" step="0.01" id="income-amount" required />
         </label>
         <label>
+          Tax (optional)
+          <input type="number" step="0.01" id="income-tax" value="0" />
+        </label>
+        <div class="doc-capture-panel">
+          <div class="doc-capture-actions">
+            <button type="button" id="income-doc-camera" class="ghost">Capture Check</button>
+            <button type="button" id="income-doc-upload" class="ghost">Upload Check</button>
+            <input type="file" id="income-doc-file" accept="image/*" hidden />
+          </div>
+          <p id="income-doc-status" class="meta">Use camera/upload to read check amount and auto-fill income.</p>
+        </div>
+        <label>
           Category
           <select id="income-category" required></select>
         </label>
@@ -203,6 +215,7 @@
           <thead>
             <tr>
               <th>Amount</th>
+              <th>Tax</th>
               <th>Category</th>
               <th>Sub Category</th>
               <th>Account</th>
@@ -216,15 +229,16 @@
             </tr>
             <tr class="filter-row">
               <th><input class="column-filter" data-table="income-table" data-column="0" type="text" placeholder="Filter amount" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="1" type="text" placeholder="Filter category" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="2" type="text" placeholder="Filter sub category" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="3" type="text" placeholder="Filter account" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="4" type="text" placeholder="Filter balance before" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="5" type="text" placeholder="Filter balance after" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="6" type="text" placeholder="Filter entry date" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="7" type="text" placeholder="Filter effective date" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="8" type="text" placeholder="Filter last edit" /></th>
-              <th><input class="column-filter" data-table="income-table" data-column="9" type="text" placeholder="Filter note" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="1" type="text" placeholder="Filter tax" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="2" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="3" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="5" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="6" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="7" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="8" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="9" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="10" type="text" placeholder="Filter note" /></th>
               <th></th>
             </tr>
           </thead>
@@ -247,6 +261,18 @@
           Amount
           <input type="number" step="0.01" id="expense-amount" required />
         </label>
+        <label>
+          Tax (optional)
+          <input type="number" step="0.01" id="expense-tax" value="0" />
+        </label>
+        <div class="doc-capture-panel">
+          <div class="doc-capture-actions">
+            <button type="button" id="expense-doc-camera" class="ghost">Capture Receipt</button>
+            <button type="button" id="expense-doc-upload" class="ghost">Upload Receipt</button>
+            <input type="file" id="expense-doc-file" accept="image/*" hidden />
+          </div>
+          <p id="expense-doc-status" class="meta">Use camera/upload to read total and tax, then auto-fill expense.</p>
+        </div>
         <label>
           Category
           <select id="expense-category" required></select>
@@ -317,6 +343,7 @@
           <thead>
             <tr>
               <th>Amount</th>
+              <th>Tax</th>
               <th>Category</th>
               <th>Sub Category</th>
               <th>Account</th>
@@ -330,15 +357,16 @@
             </tr>
             <tr class="filter-row">
               <th><input class="column-filter" data-table="expense-table" data-column="0" type="text" placeholder="Filter amount" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="1" type="text" placeholder="Filter category" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="2" type="text" placeholder="Filter sub category" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="3" type="text" placeholder="Filter account" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="4" type="text" placeholder="Filter balance before" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="5" type="text" placeholder="Filter balance after" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="6" type="text" placeholder="Filter entry date" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="7" type="text" placeholder="Filter effective date" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="8" type="text" placeholder="Filter last edit" /></th>
-              <th><input class="column-filter" data-table="expense-table" data-column="9" type="text" placeholder="Filter note" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="1" type="text" placeholder="Filter tax" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="2" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="3" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="5" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="6" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="7" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="8" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="9" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="10" type="text" placeholder="Filter note" /></th>
               <th></th>
             </tr>
           </thead>

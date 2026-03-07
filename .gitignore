@@ -1,2 +1,7 @@
 .DS_Store
 finance-data-*.json
+
+# iOS local build/user artifacts
+ios/**/xcuserdata/
+*.xcuserstate
+ios/**/.derived-data-device/

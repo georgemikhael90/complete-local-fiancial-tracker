@@ -1,0 +1,1912 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Personal Financial Tracker</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#d45c2c" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Finance Tracker" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- iOS Home Screen Icons (PNG) - run icons/generate-icons.html once to create these -->
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png" />
+  <!-- Fallback SVG for non-iOS -->
+  <link rel="icon" type="image/svg+xml" href="icons/icon-192.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <p class="eyebrow">Personal Finance Workspace</p>
+      <h1>Personal Financial Tracker</h1>
+      <p class="subtitle">Track expenses, income, and credit/debit accounts with full edit control, recurring items, and live charts.</p>
+      <p class="subtitle byline">Developed by "George Mikhael".</p>
+    </div>
+    <div class="header-actions">
+      <button id="mobile-tools-toggle" class="mobile-tools-toggle" type="button" aria-expanded="false" aria-controls="mobile-tools-body">
+        <span class="mobile-tools-toggle-icon">&#9776;</span> Tools &amp; Settings
+      </button>
+      <div id="mobile-tools-body" class="mobile-tools-body">
+        <div class="control-row">
+          <label class="inline">
+            Theme
+            <select id="theme-select">
+              <option value="sunrise">Sunrise</option>
+              <option value="noir">Noir</option>
+              <option value="midnight">Midnight</option>
+              <option value="ember">Ember</option>
+            </select>
+          </label>
+          <label class="inline">
+            Month
+            <select id="filter-month"></select>
+          </label>
+          <label class="inline">
+            Year
+            <select id="filter-year"></select>
+          </label>
+          <button id="apply-filter" class="ghost">Apply Filter</button>
+          <button id="clear-filter" class="ghost">All Time</button>
+        </div>
+        <div class="control-row">
+          <button id="import-data" class="ghost">Import Excel (Files)</button>
+          <button id="export-data">Save Excel (Files)</button>
+          <button id="export-json" class="ghost">Save Backup (Files)</button>
+          <button id="import-json" class="ghost">Load Backup (Files)</button>
+          <button id="run-recurring" class="ghost">Run Recurring</button>
+          <button id="reset-data" class="ghost">Reset All Data</button>
+          <button id="new-user" class="ghost">New User</button>
+        </div>
+        <div class="control-row cloud-row">
+          <label class="inline one-drive-client">
+            OneDrive App Client ID
+            <input type="text" id="onedrive-client-id" placeholder="Paste Azure app client ID" autocomplete="off" />
+          </label>
+          <button id="onedrive-connect" class="ghost" type="button">Connect OneDrive</button>
+          <button id="onedrive-save" class="ghost" type="button">Save to OneDrive</button>
+          <button id="onedrive-load" class="ghost" type="button">Load from OneDrive</button>
+          <button id="onedrive-disconnect" class="ghost" type="button">Disconnect</button>
+        </div>
+        <p id="storage-status" class="meta">Storage: Save/Load opens Files so you can choose iCloud Drive, OneDrive, or On My iPhone.</p>
+      </div>
+      <input type="file" id="import-file" accept=".xlsx,.xls" hidden />
+      <input type="file" id="import-json-file" accept=".json" hidden />
+      <p id="last-saved" class="meta"></p>
+      <p id="onedrive-status" class="meta">OneDrive: Not connected</p>
+    </div>
+  </header>
+
+  <section class="summary">
+    <div class="card">
+      <p>Total Income</p>
+      <h2 id="summary-income">$0.00</h2>
+    </div>
+    <div class="card">
+      <p>Total Expenses</p>
+      <h2 id="summary-expense">$0.00</h2>
+    </div>
+    <div class="card">
+      <p>Net Flow</p>
+      <h2 id="summary-net">$0.00</h2>
+    </div>
+    <div class="card">
+      <p>Total Account Balance</p>
+      <h2 id="summary-balance">$0.00</h2>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="finance">Finance Tracker</button>
+    <button class="tab" data-tab="mortgage">Mortgage Tracker</button>
+    <button class="tab" data-tab="autoloan">Auto Loan Tracker</button>
+    <button class="tab" data-tab="studentloan">Student Loan Tracker</button>
+    <button class="tab" data-tab="planners">Financial Planners</button>
+  </nav>
+
+  <main class="grid tab-panel active" data-panel="finance">
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Accounts</h3>
+        <p>Create credit or debit accounts. Balances update from transactions.</p>
+      </div>
+      <form id="account-form" class="form">
+        <input type="hidden" id="account-edit-id" />
+        <label>
+          Account Name
+          <input type="text" id="account-name" placeholder="Main Checking" required />
+        </label>
+        <label>
+          Account Type
+          <select id="account-type">
+            <option value="debit">Debit (cash)</option>
+            <option value="credit">Credit (debt)</option>
+          </select>
+        </label>
+        <label>
+          Opening Balance
+          <input type="number" step="0.01" id="account-opening" placeholder="0.00" />
+        </label>
+        <button type="submit" id="account-submit">Add Account</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Type</th>
+              <th>Balance</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="account-table" data-column="0" type="text" placeholder="Filter name" /></th>
+              <th><input class="column-filter" data-table="account-table" data-column="1" type="text" placeholder="Filter type" /></th>
+              <th><input class="column-filter" data-table="account-table" data-column="2" type="text" placeholder="Filter balance" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="account-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Income</h3>
+        <p>Add, edit, or remove income transactions with entry and effective dates.</p>
+      </div>
+      <form id="income-form" class="form">
+        <input type="hidden" id="income-edit-id" />
+        <label>
+          Amount
+          <input type="number" step="0.01" id="income-amount" required />
+        </label>
+        <label>
+          Tax (optional)
+          <input type="number" step="0.01" id="income-tax" value="0" />
+        </label>
+        <div class="doc-capture-panel">
+          <div class="doc-capture-actions">
+            <button type="button" id="income-doc-camera" class="ghost">Capture Check</button>
+            <button type="button" id="income-doc-upload" class="ghost">Upload Check</button>
+            <input type="file" id="income-doc-file" accept="image/*" hidden />
+          </div>
+          <p id="income-doc-status" class="meta">Use camera/upload to read check amount and auto-fill income.</p>
+        </div>
+        <label>
+          Category
+          <select id="income-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="income">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="income-subcategory" placeholder="Bonus / Overtime / Freelance" />
+        </label>
+        <label>
+          Account
+          <select id="income-account" required></select>
+        </label>
+        <label>
+          Entry Date & Time
+          <input type="datetime-local" id="income-datetime" required />
+        </label>
+        <label>
+          Effective Date
+          <input type="date" id="income-effective" required />
+        </label>
+        <label>
+          Note
+          <input type="text" id="income-note" placeholder="Optional" />
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="income-exclude-account" />
+          Exclude From Account Balance
+        </label>
+        <button type="submit" id="income-submit">Add Income</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Amount</th>
+              <th>Tax</th>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Account</th>
+              <th>Balance Before</th>
+              <th>Balance After</th>
+              <th>Entry Date</th>
+              <th>Effective Date</th>
+              <th>Last Edit</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="income-table" data-column="0" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="1" type="text" placeholder="Filter tax" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="2" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="3" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="5" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="6" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="7" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="8" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="9" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="income-table" data-column="10" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="income-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Expenses</h3>
+        <p>Track every expense with entry and effective dates.</p>
+      </div>
+      <div class="control-row">
+        <button type="button" id="expense-quick-filter-student-loan" class="ghost">Student Loan Payment</button>
+      </div>
+      <form id="expense-form" class="form">
+        <input type="hidden" id="expense-edit-id" />
+        <label>
+          Amount
+          <input type="number" step="0.01" id="expense-amount" required />
+        </label>
+        <label>
+          Tax (optional)
+          <input type="number" step="0.01" id="expense-tax" value="0" />
+        </label>
+        <div class="doc-capture-panel">
+          <div class="doc-capture-actions">
+            <button type="button" id="expense-doc-camera" class="ghost">Capture Receipt</button>
+            <button type="button" id="expense-doc-upload" class="ghost">Upload Receipt</button>
+            <input type="file" id="expense-doc-file" accept="image/*" hidden />
+          </div>
+          <p id="expense-doc-status" class="meta">Use camera/upload to read total and tax, then auto-fill expense.</p>
+        </div>
+        <label>
+          Category
+          <select id="expense-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="expense">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="expense-subcategory" placeholder="Utilities / Groceries / Fuel" />
+        </label>
+        <label>
+          Account
+          <select id="expense-account" required></select>
+        </label>
+        <label>
+          Entry Date & Time
+          <input type="datetime-local" id="expense-datetime" required />
+        </label>
+        <label>
+          Effective Date
+          <input type="date" id="expense-effective" required />
+        </label>
+        <label>
+          Note
+          <input type="text" id="expense-note" placeholder="Optional" />
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="expense-exclude-account" />
+          Exclude From Account Balance
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="expense-mortgage-link" />
+          Link to Mortgage Payment
+        </label>
+        <div id="expense-mortgage-fields" class="form-row hidden">
+          <label>
+            Principal
+            <input type="number" step="0.01" id="expense-mortgage-principal" value="0" />
+          </label>
+          <label>
+            Interest
+            <input type="number" step="0.01" id="expense-mortgage-interest" value="0" />
+          </label>
+          <label>
+            Escrow
+            <input type="number" step="0.01" id="expense-mortgage-escrow" value="0" />
+          </label>
+          <label>
+            HOA
+            <input type="number" step="0.01" id="expense-mortgage-hoa" value="0" />
+          </label>
+          <label>
+            PMI
+            <input type="number" step="0.01" id="expense-mortgage-pmi" value="0" />
+          </label>
+          <label>
+            Reserve
+            <input type="number" step="0.01" id="expense-mortgage-reserve" value="0" />
+          </label>
+        </div>
+        <button type="submit" id="expense-submit">Add Expense</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Amount</th>
+              <th>Tax</th>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Account</th>
+              <th>Balance Before</th>
+              <th>Balance After</th>
+              <th>Entry Date</th>
+              <th>Effective Date</th>
+              <th>Last Edit</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="expense-table" data-column="0" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="1" type="text" placeholder="Filter tax" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="2" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="3" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="5" type="text" placeholder="Filter balance before" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="6" type="text" placeholder="Filter balance after" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="7" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="8" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="9" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="expense-table" data-column="10" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="expense-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Account Changes</h3>
+        <p>Log adjustments for each account with entry and effective dates.</p>
+      </div>
+      <form id="adjustment-form" class="form">
+        <input type="hidden" id="adjustment-edit-id" />
+        <label>
+          Type
+          <select id="adjustment-type">
+            <option value="increase">Increase</option>
+            <option value="decrease">Decrease</option>
+          </select>
+        </label>
+        <label>
+          Amount
+          <input type="number" step="0.01" id="adjustment-amount" required />
+        </label>
+        <label>
+          Category
+          <select id="adjustment-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="adjustment">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="adjustment-subcategory" placeholder="Correction / Refund / Fee reversal" />
+        </label>
+        <label>
+          Account
+          <select id="adjustment-account" required></select>
+        </label>
+        <label>
+          Entry Date & Time
+          <input type="datetime-local" id="adjustment-datetime" required />
+        </label>
+        <label>
+          Effective Date
+          <input type="date" id="adjustment-effective" required />
+        </label>
+        <label>
+          Note
+          <input type="text" id="adjustment-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="adjustment-submit">Add Change</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Amount</th>
+              <th>Account</th>
+              <th>Entry Date</th>
+              <th>Effective Date</th>
+              <th>Last Edit</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="adjustment-table" data-column="0" type="text" placeholder="Filter type" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="1" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="2" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="3" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="5" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="6" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="7" type="text" placeholder="Filter last edit" /></th>
+              <th><input class="column-filter" data-table="adjustment-table" data-column="8" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="adjustment-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Credit Payments</h3>
+        <p>Pay credit balances from debit accounts. Automatically updates both accounts.</p>
+      </div>
+      <form id="credit-payment-form" class="form">
+        <input type="hidden" id="credit-payment-edit-id" />
+        <label>
+          Pay From (Debit)
+          <select id="credit-payment-from" required></select>
+        </label>
+        <label>
+          Pay To (Credit)
+          <select id="credit-payment-to" required></select>
+        </label>
+        <label>
+          Amount
+          <input type="number" step="0.01" id="credit-payment-amount" required />
+        </label>
+        <label>
+          Category
+          <select id="credit-payment-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="creditPayment">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="credit-payment-subcategory" placeholder="Card payoff / Loan payoff" />
+        </label>
+        <label>
+          Entry Date & Time
+          <input type="datetime-local" id="credit-payment-datetime" required />
+        </label>
+        <label>
+          Effective Date
+          <input type="date" id="credit-payment-effective" required />
+        </label>
+        <label>
+          Note
+          <input type="text" id="credit-payment-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="credit-payment-submit">Add Credit Payment</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Amount</th>
+              <th>From</th>
+              <th>To</th>
+              <th>Entry Date</th>
+              <th>Effective Date</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="0" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="1" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="2" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="3" type="text" placeholder="Filter from" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="4" type="text" placeholder="Filter to" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="5" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="6" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="credit-payment-table" data-column="7" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="credit-payment-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Transfers</h3>
+        <p>Move money between accounts. Updates balances automatically.</p>
+      </div>
+      <form id="transfer-form" class="form">
+        <input type="hidden" id="transfer-edit-id" />
+        <label>
+          Transfer From
+          <select id="transfer-from" required></select>
+        </label>
+        <label>
+          Transfer To
+          <select id="transfer-to" required></select>
+        </label>
+        <label>
+          Amount
+          <input type="number" step="0.01" id="transfer-amount" required />
+        </label>
+        <label>
+          Category
+          <select id="transfer-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="transfer">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="transfer-subcategory" placeholder="Internal move / Savings allocation" />
+        </label>
+        <label>
+          Entry Date & Time
+          <input type="datetime-local" id="transfer-datetime" required />
+        </label>
+        <label>
+          Effective Date
+          <input type="date" id="transfer-effective" required />
+        </label>
+        <label>
+          Note
+          <input type="text" id="transfer-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="transfer-submit">Add Transfer</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Amount</th>
+              <th>From</th>
+              <th>To</th>
+              <th>Entry Date</th>
+              <th>Effective Date</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="transfer-table" data-column="0" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="1" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="2" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="3" type="text" placeholder="Filter from" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="4" type="text" placeholder="Filter to" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="5" type="text" placeholder="Filter entry date" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="6" type="text" placeholder="Filter effective date" /></th>
+              <th><input class="column-filter" data-table="transfer-table" data-column="7" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="transfer-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h3>Recurring Items</h3>
+        <p>Set repeating income or expenses. Use Run Recurring to apply due items.</p>
+      </div>
+      <form id="recurring-form" class="form">
+        <input type="hidden" id="recurring-edit-id" />
+        <label>
+          Type
+          <select id="recurring-type">
+            <option value="income">Income</option>
+            <option value="expense">Expense</option>
+          </select>
+        </label>
+        <label>
+          Amount
+          <input type="number" step="0.01" id="recurring-amount" required />
+        </label>
+        <label>
+          Category
+          <select id="recurring-category" required></select>
+        </label>
+        <div class="category-actions" data-category-type="recurring">
+          <button type="button" class="ghost" data-category-action="add">Add Category</button>
+          <button type="button" class="ghost" data-category-action="edit">Edit Category</button>
+          <button type="button" class="ghost" data-category-action="remove">Remove Category</button>
+        </div>
+        <label>
+          Sub Category (optional)
+          <input type="text" id="recurring-subcategory" placeholder="Gym / Streaming / Salary" />
+        </label>
+        <label>
+          Account
+          <select id="recurring-account" required></select>
+        </label>
+        <label>
+          Frequency
+          <select id="recurring-frequency">
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </label>
+        <label>
+          Interval (every N)
+          <input type="number" id="recurring-interval" min="1" value="1" required />
+        </label>
+        <label>
+          Start Date & Time
+          <input type="datetime-local" id="recurring-start" required />
+        </label>
+        <label>
+          End Date (optional)
+          <input type="date" id="recurring-end" />
+        </label>
+        <label>
+          Note
+          <input type="text" id="recurring-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="recurring-submit">Add Recurring</button>
+      </form>
+      <div class="table-wrap limited-rows">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Category</th>
+              <th>Sub Category</th>
+              <th>Account</th>
+              <th>Frequency</th>
+              <th>Next Run</th>
+              <th>Note</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="recurring-table" data-column="0" type="text" placeholder="Filter type" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="1" type="text" placeholder="Filter amount" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="2" type="text" placeholder="Filter category" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="3" type="text" placeholder="Filter sub category" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="4" type="text" placeholder="Filter account" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="5" type="text" placeholder="Filter frequency" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="6" type="text" placeholder="Filter next run" /></th>
+              <th><input class="column-filter" data-table="recurring-table" data-column="7" type="text" placeholder="Filter note" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="recurring-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Charts</h3>
+        <p>Visualize cash flow, categories, and account balances.</p>
+      </div>
+      <div class="charts">
+        <div class="chart-card">
+          <h4>Income vs Expenses (Monthly)</h4>
+          <canvas id="chart-flow"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Expenses by Category</h4>
+          <canvas id="chart-categories"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Account Balances (Filtered)</h4>
+          <canvas id="chart-accounts"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="grid tab-panel" data-panel="mortgage">
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Mortgage Inputs</h3>
+        <p>Track principal, interest, escrow, and annual items with start/end dates.</p>
+      </div>
+      <form id="mortgage-form" class="form">
+        <fieldset class="form-block">
+          <legend>Mortgage Inputs</legend>
+          <div class="form-row">
+            <label>
+              Loan Amount
+              <input type="number" step="0.0001" id="mortgage-loan" required />
+            </label>
+            <label>
+              Annual Interest Rate (%)
+              <input type="number" step="0.0001" id="mortgage-rate" required />
+            </label>
+            <label>
+              Interest Type
+              <select id="mortgage-rate-type">
+                <option value="fixed">Fixed</option>
+                <option value="variable">Variable</option>
+              </select>
+            </label>
+            <label>
+              Term (Years)
+              <input type="number" step="1" id="mortgage-term" required />
+            </label>
+            <label>
+              Start Date
+              <input type="date" id="mortgage-start" required />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Payment Setup</legend>
+          <div class="form-row">
+            <label>
+              Payment Frequency
+              <select id="mortgage-frequency">
+                <option value="monthly">Monthly</option>
+                <option value="biweekly">Bi-Weekly</option>
+              </select>
+            </label>
+            <label>
+              Extra Principal (Monthly)
+              <input type="number" step="0.01" id="mortgage-extra" value="0" />
+            </label>
+            <label>
+              Target Monthly Budget
+              <input type="number" step="0.01" id="mortgage-budget" value="0" />
+            </label>
+            <label>
+              Escrow Reserve (Months)
+              <input type="number" step="1" id="mortgage-reserve" value="0" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Escrow Items (History + Future)</legend>
+          <input type="hidden" id="escrow-edit-id" />
+          <div class="form-row">
+            <label>
+              Item Name
+              <input type="text" id="escrow-name" placeholder="Home Insurance" />
+            </label>
+            <label>
+              Total Amount (Range)
+              <input type="number" step="0.01" id="escrow-amount" />
+            </label>
+            <label>
+              Start Date
+              <input type="date" id="escrow-start" />
+            </label>
+            <label>
+              End Date
+              <input type="date" id="escrow-end" />
+            </label>
+            <label>
+              Annual Increase (%)
+              <input type="number" step="0.01" id="escrow-increase" value="0" />
+            </label>
+          </div>
+          <button type="button" id="escrow-submit">Add Escrow Item</button>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Annual Amount</th>
+                  <th>Start</th>
+                  <th>End</th>
+                  <th>Increase %</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="escrow-table"></tbody>
+            </table>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>HOA (Optional)</legend>
+          <div class="form-row">
+            <label class="toggle">
+              <input type="checkbox" id="mortgage-hoa-enabled" />
+              HOA Enabled
+            </label>
+            <label>
+              HOA Payment Amount
+              <input type="number" step="0.01" id="mortgage-hoa" value="0" />
+            </label>
+            <label>
+              HOA Frequency
+              <select id="mortgage-hoa-frequency">
+                <option value="1">Monthly</option>
+                <option value="2">Every 2 months</option>
+                <option value="3">Every 3 months</option>
+                <option value="4">Every 4 months</option>
+                <option value="6">Every 6 months</option>
+                <option value="12">Annually</option>
+              </select>
+            </label>
+            <label>
+              HOA Start
+              <input type="date" id="mortgage-hoa-start" />
+            </label>
+            <label>
+              HOA End
+              <input type="date" id="mortgage-hoa-end" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>PMI (Optional)</legend>
+          <div class="form-row">
+            <label class="toggle">
+              <input type="checkbox" id="mortgage-pmi-enabled" />
+              PMI Enabled
+            </label>
+            <label>
+              PMI (Monthly)
+              <input type="number" step="0.01" id="mortgage-pmi" value="0" />
+            </label>
+            <label>
+              PMI (% of loan / year)
+              <input type="number" step="0.01" id="mortgage-pmi-rate" value="0" />
+            </label>
+            <label>
+              PMI End Date
+              <input type="date" id="mortgage-pmi-end" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Rate Changes</legend>
+          <div class="form-row">
+            <label>
+              Rate Change Date
+              <input type="date" id="mortgage-rate-date" />
+            </label>
+          <label>
+            New Rate (%)
+            <input type="number" step="0.0001" id="mortgage-rate-new" />
+          </label>
+            <button type="button" id="mortgage-rate-add">Add Rate Change</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Effective Date</th>
+                  <th>Rate (%)</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="mortgage-rate-table"></tbody>
+            </table>
+          </div>
+        </fieldset>
+
+        <div class="control-row">
+          <button type="submit" id="mortgage-calc">Calculate Schedule</button>
+          <button type="button" id="mortgage-export" class="ghost">Export Mortgage Excel</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="summary mortgage-summary">
+      <div class="card">
+        <p>Monthly Principal + Interest</p>
+        <h2 id="mortgage-monthly-pi">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Escrow</p>
+        <h2 id="mortgage-monthly-escrow">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly HOA + PMI</p>
+        <h2 id="mortgage-monthly-extra">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Reserve</p>
+        <h2 id="mortgage-monthly-reserve">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Total Monthly Payment</p>
+        <h2 id="mortgage-monthly-total">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Left Over</p>
+        <h2 id="mortgage-monthly-leftover">$0.00</h2>
+      </div>
+    </section>
+    <section class="summary mortgage-timeline-summary">
+      <div class="card">
+        <p>Time Remaining</p>
+        <h2 id="mortgage-time-remaining">0 years 0 months</h2>
+      </div>
+      <div class="card">
+        <p>Time Reduced (Extra Principal)</p>
+        <h2 id="mortgage-time-reduced">0 years 0 months</h2>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Mortgage Charts</h3>
+        <p>Monthly payment breakdown and remaining balance over time.</p>
+      </div>
+      <div class="charts">
+        <div class="chart-card">
+          <h4>Monthly Payment Breakdown</h4>
+          <canvas id="mortgage-chart-breakdown"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Remaining Balance</h4>
+          <canvas id="mortgage-chart-balance"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Payment Schedule</h3>
+        <p>Each month shows principal, interest, escrow, and balance.</p>
+      </div>
+      <div class="control-row">
+        <button type="button" id="mortgage-export-schedule" class="ghost">Export Schedule</button>
+      </div>
+      <div class="table-wrap limited-rows-12">
+        <table>
+          <thead>
+            <tr>
+              <th>Period</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Escrow</th>
+              <th>HOA</th>
+              <th>PMI</th>
+              <th>Reserve</th>
+              <th>Total Payment</th>
+              <th>Remaining Balance</th>
+              <th>Completed</th>
+              <th>Extra Principal</th>
+              <th>Extra Interest</th>
+              <th>Extra Escrow</th>
+              <th>Actions</th>
+            </tr>
+            <tr class="filter-row">
+              <th><input class="column-filter" data-table="mortgage-table" data-column="0" type="text" placeholder="Filter period" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="1" type="text" placeholder="Filter principal" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="2" type="text" placeholder="Filter interest" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="3" type="text" placeholder="Filter escrow" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="4" type="text" placeholder="Filter HOA" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="5" type="text" placeholder="Filter PMI" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="6" type="text" placeholder="Filter reserve" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="7" type="text" placeholder="Filter total" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="8" type="text" placeholder="Filter balance" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="9" type="text" placeholder="Filter completed" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="10" type="text" placeholder="Filter extra principal" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="11" type="text" placeholder="Filter extra interest" /></th>
+              <th><input class="column-filter" data-table="mortgage-table" data-column="12" type="text" placeholder="Filter extra escrow" /></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="mortgage-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Mortgage Payments</h3>
+        <p>Log actual payments. These sync with Expenses and update mortgage projections.</p>
+      </div>
+      <div class="form-row">
+        <label class="toggle">
+          <input type="checkbox" id="mortgage-enable-edits" checked />
+          Enable Edit/Delete
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="mortgage-auto-allocate" checked />
+          Auto Allocate Breakdown
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="mortgage-per-payment-view" />
+          Schedule Per Payment
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="mortgage-start-from-loan" checked />
+          Schedule From Loan Start
+        </label>
+      </div>
+      <form id="mortgage-payment-form" class="form">
+        <input type="hidden" id="mortgage-payment-edit-id" />
+        <label class="toggle">
+          <input type="checkbox" id="mortgage-payment-exclude-account" />
+          Exclude From Account Balance
+        </label>
+        <label>
+          Account
+          <select id="mortgage-payment-account" required></select>
+        </label>
+        <label>
+          Payment Date & Time
+          <input type="datetime-local" id="mortgage-payment-datetime" required />
+        </label>
+        <label>
+          Total Payment
+          <input type="number" step="0.01" id="mortgage-payment-total" required />
+        </label>
+        <div class="form-row">
+          <label>
+            Principal
+            <input type="number" step="0.01" id="mortgage-payment-principal" value="0" />
+          </label>
+          <label>
+            Interest
+            <input type="number" step="0.01" id="mortgage-payment-interest" value="0" />
+          </label>
+          <label>
+            Escrow
+            <input type="number" step="0.01" id="mortgage-payment-escrow" value="0" />
+          </label>
+          <label>
+            HOA
+            <input type="number" step="0.01" id="mortgage-payment-hoa" value="0" />
+          </label>
+          <label>
+            PMI
+            <input type="number" step="0.01" id="mortgage-payment-pmi" value="0" />
+          </label>
+          <label>
+            Reserve
+            <input type="number" step="0.01" id="mortgage-payment-reserve" value="0" />
+          </label>
+        </div>
+        <label>
+          Note
+          <input type="text" id="mortgage-payment-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="mortgage-payment-submit">Add Mortgage Payment</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Total</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Escrow</th>
+              <th>HOA</th>
+              <th>PMI</th>
+              <th>Reserve</th>
+              <th>Account</th>
+              <th>Note</th>
+              <th>Source</th>
+              <th>Actions</th>
+            </tr>
+      </thead>
+      <tbody id="mortgage-payment-table"></tbody>
+    </table>
+  </div>
+    </section>
+  </section>
+
+  <section class="grid tab-panel" data-panel="autoloan">
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Auto Loan Inputs</h3>
+        <p>Calculate market-standard auto financing with taxes, fees, trade-in equity, and payoff timeline.</p>
+      </div>
+      <form id="auto-loan-form" class="form">
+        <fieldset class="form-block">
+          <legend>Vehicle & Deal Inputs</legend>
+          <div class="form-row">
+            <label>
+              Vehicle Price
+              <input type="number" step="0.01" id="auto-loan-vehicle-price" required />
+            </label>
+            <label>
+              Down Payment
+              <input type="number" step="0.01" id="auto-loan-down-payment" value="0" />
+            </label>
+            <label>
+              Trade-In Value
+              <input type="number" step="0.01" id="auto-loan-trade-value" value="0" />
+            </label>
+            <label>
+              Trade-In Payoff
+              <input type="number" step="0.01" id="auto-loan-trade-payoff" value="0" />
+            </label>
+            <label>
+              Rebate / Incentive
+              <input type="number" step="0.01" id="auto-loan-rebate" value="0" />
+            </label>
+            <label>
+              Sales Tax Rate (%)
+              <input type="number" step="0.0001" id="auto-loan-sales-tax-rate" value="0" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Fees & Add-ons</legend>
+          <div class="form-row">
+            <label>
+              Title Fee
+              <input type="number" step="0.01" id="auto-loan-title-fee" value="0" />
+            </label>
+            <label>
+              Registration Fee
+              <input type="number" step="0.01" id="auto-loan-registration-fee" value="0" />
+            </label>
+            <label>
+              Doc Fee
+              <input type="number" step="0.01" id="auto-loan-doc-fee" value="0" />
+            </label>
+            <label>
+              Other Fee
+              <input type="number" step="0.01" id="auto-loan-other-fee" value="0" />
+            </label>
+            <label>
+              GAP (Financed)
+              <input type="number" step="0.01" id="auto-loan-gap" value="0" />
+            </label>
+            <label>
+              Warranty (Financed)
+              <input type="number" step="0.01" id="auto-loan-warranty" value="0" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Loan Terms</legend>
+          <div class="form-row">
+            <label>
+              APR (%)
+              <input type="number" step="0.0001" id="auto-loan-apr" required />
+            </label>
+            <label>
+              Term (Months)
+              <input type="number" step="1" id="auto-loan-term-months" required />
+            </label>
+            <label>
+              First Payment Date
+              <input type="date" id="auto-loan-first-payment-date" required />
+            </label>
+            <label>
+              Payment Frequency
+              <select id="auto-loan-frequency">
+                <option value="monthly">Monthly</option>
+                <option value="biweekly">Bi-Weekly</option>
+              </select>
+            </label>
+            <label>
+              Extra Principal (Monthly)
+              <input type="number" step="0.01" id="auto-loan-extra-principal" value="0" />
+            </label>
+            <label>
+              Target Monthly Budget
+              <input type="number" step="0.01" id="auto-loan-monthly-budget" value="0" />
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="control-row">
+          <button type="submit" id="auto-loan-calc">Calculate Auto Loan</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="summary mortgage-summary">
+      <div class="card">
+        <p>Amount Financed</p>
+        <h2 id="auto-loan-amount-financed">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Estimated Payment</p>
+        <h2 id="auto-loan-estimated-payment">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Equivalent</p>
+        <h2 id="auto-loan-monthly-equivalent">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Total Interest</p>
+        <h2 id="auto-loan-total-interest">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Total Cost</p>
+        <h2 id="auto-loan-total-cost">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Left Over</p>
+        <h2 id="auto-loan-monthly-leftover">$0.00</h2>
+      </div>
+    </section>
+
+    <section class="summary mortgage-timeline-summary">
+      <div class="card">
+        <p>Time Remaining</p>
+        <h2 id="auto-loan-time-remaining">0 years 0 months</h2>
+      </div>
+      <div class="card">
+        <p>Time Reduced (Extra Principal)</p>
+        <h2 id="auto-loan-time-reduced">0 years 0 months</h2>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Auto Loan Charts</h3>
+        <p>Payment composition and remaining balance over the life of the auto loan.</p>
+      </div>
+      <div class="charts">
+        <div class="chart-card">
+          <h4>Payment Breakdown</h4>
+          <canvas id="auto-loan-chart-breakdown"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Remaining Balance</h4>
+          <canvas id="auto-loan-chart-balance"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Auto Loan Payments</h3>
+        <p>Log actual auto payments and sync them to Expenses.</p>
+      </div>
+      <div class="form-row">
+        <label class="toggle">
+          <input type="checkbox" id="auto-loan-enable-edits" checked />
+          Enable Edit/Delete
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="auto-loan-auto-allocate" checked />
+          Auto Allocate From Schedule
+        </label>
+      </div>
+      <form id="auto-loan-payment-form" class="form">
+        <input type="hidden" id="auto-loan-payment-edit-id" />
+        <label class="toggle">
+          <input type="checkbox" id="auto-loan-payment-exclude-account" />
+          Exclude From Account Balance
+        </label>
+        <label>
+          Account
+          <select id="auto-loan-payment-account" required></select>
+        </label>
+        <label>
+          Payment Date & Time
+          <input type="datetime-local" id="auto-loan-payment-datetime" required />
+        </label>
+        <label>
+          Total Payment
+          <input type="number" step="0.01" id="auto-loan-payment-total" required />
+        </label>
+        <div class="form-row">
+          <label>
+            Principal
+            <input type="number" step="0.01" id="auto-loan-payment-principal" value="0" />
+          </label>
+          <label>
+            Interest
+            <input type="number" step="0.01" id="auto-loan-payment-interest" value="0" />
+          </label>
+          <label>
+            Extra Principal
+            <input type="number" step="0.01" id="auto-loan-payment-extra-principal" value="0" />
+          </label>
+        </div>
+        <label>
+          Note
+          <input type="text" id="auto-loan-payment-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="auto-loan-payment-submit">Add Auto Loan Payment</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Total</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Extra Principal</th>
+              <th>Account</th>
+              <th>Note</th>
+              <th>Source</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="auto-loan-payment-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Auto Loan Payment Schedule</h3>
+        <p>Review principal, interest, and optional extra principal by payment date.</p>
+      </div>
+      <div class="table-wrap limited-rows-12">
+        <table>
+          <thead>
+            <tr>
+              <th>Payment Date</th>
+              <th>Payment</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Extra Principal</th>
+              <th>Balance</th>
+              <th>Completed</th>
+              <th>One-Time Extra Principal</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="auto-loan-table"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <section class="grid tab-panel" data-panel="studentloan">
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Student Loan Inputs</h3>
+        <p>Model federal/private student loans with in-school periods, grace, capitalization, and repayment plan options.</p>
+      </div>
+      <form id="student-loan-form" class="form">
+        <fieldset class="form-block">
+          <legend>Loan Setup</legend>
+          <div class="form-row">
+            <label>
+              Loan Program
+              <select id="student-loan-program">
+                <option value="federal-subsidized">Federal Direct Subsidized</option>
+                <option value="federal-unsubsidized">Federal Direct Unsubsidized</option>
+                <option value="federal-plus">Federal PLUS</option>
+                <option value="private-fixed">Private Fixed</option>
+                <option value="private-variable">Private Variable</option>
+              </select>
+            </label>
+            <label>
+              Principal Disbursed
+              <input type="number" step="0.01" id="student-loan-principal" required />
+            </label>
+            <label>
+              Interest Rate (%)
+              <input type="number" step="0.0001" id="student-loan-rate" required />
+            </label>
+            <label>
+              Origination Fee (%)
+              <input type="number" step="0.0001" id="student-loan-origination-rate" value="0" />
+            </label>
+            <label>
+              Finance Origination Fee
+              <select id="student-loan-finance-fee">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+            <label>
+              First Disbursement Date
+              <input type="date" id="student-loan-disbursement-date" required />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>School / Grace / Deferment</legend>
+          <div class="form-row">
+            <label>
+              In-School Months
+              <input type="number" step="1" id="student-loan-in-school-months" value="0" />
+            </label>
+            <label>
+              Grace Period (Months)
+              <input type="number" step="1" id="student-loan-grace-months" value="6" />
+            </label>
+            <label>
+              Deferment/Forbearance (Months)
+              <input type="number" step="1" id="student-loan-deferment-months" value="0" />
+            </label>
+            <label>
+              Subsidized Interest During School/Grace
+              <select id="student-loan-subsidized-interest">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+            <label>
+              Accrue Interest During Deferment
+              <select id="student-loan-accrue-deferment">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+            <label>
+              Capitalize Accrued Interest
+              <select id="student-loan-capitalize-interest">
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-block">
+          <legend>Repayment Plan</legend>
+          <div class="form-row">
+            <label>
+              Plan Type
+              <select id="student-loan-plan">
+                <option value="standard">Standard (Fixed)</option>
+                <option value="graduated">Graduated</option>
+                <option value="income-driven">Income-Driven</option>
+              </select>
+            </label>
+            <label>
+              Term (Years)
+              <input type="number" step="1" id="student-loan-term-years" value="10" required />
+            </label>
+            <label>
+              Extra Payment (Monthly)
+              <input type="number" step="0.01" id="student-loan-extra-payment" value="0" />
+            </label>
+            <label>
+              Target Monthly Budget
+              <input type="number" step="0.01" id="student-loan-monthly-budget" value="0" />
+            </label>
+            <label>
+              Graduated Increase (% every 24 months)
+              <input type="number" step="0.01" id="student-loan-graduated-increase" value="10" />
+            </label>
+            <label>
+              IDR Forgiveness (Months)
+              <input type="number" step="1" id="student-loan-forgiveness-months" value="240" />
+            </label>
+          </div>
+          <div class="form-row" id="student-loan-idr-fields">
+            <label>
+              Borrower AGI (Annual)
+              <input type="number" step="0.01" id="student-loan-agi" value="0" />
+            </label>
+            <label>
+              Family Size
+              <input type="number" step="1" id="student-loan-family-size" value="1" />
+            </label>
+            <label>
+              Poverty Guideline (Annual)
+              <input type="number" step="0.01" id="student-loan-poverty-guideline" value="15060" />
+            </label>
+            <label>
+              Poverty Multiplier
+              <input type="number" step="0.01" id="student-loan-poverty-multiplier" value="1.5" />
+            </label>
+            <label>
+              Discretionary Income %
+              <input type="number" step="0.01" id="student-loan-idr-percent" value="10" />
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="control-row">
+          <button type="submit" id="student-loan-calc">Calculate Student Loan</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="summary mortgage-summary">
+      <div class="card">
+        <p>Repayment Start Balance</p>
+        <h2 id="student-loan-start-balance">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Estimated Monthly Payment</p>
+        <h2 id="student-loan-estimated-payment">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Total Interest Paid</p>
+        <h2 id="student-loan-total-interest">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Total Paid</p>
+        <h2 id="student-loan-total-paid">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Forgiven Balance</p>
+        <h2 id="student-loan-forgiven">$0.00</h2>
+      </div>
+      <div class="card">
+        <p>Monthly Left Over</p>
+        <h2 id="student-loan-monthly-leftover">$0.00</h2>
+      </div>
+    </section>
+
+    <section class="summary mortgage-timeline-summary">
+      <div class="card">
+        <p>Time Remaining</p>
+        <h2 id="student-loan-time-remaining">0 years 0 months</h2>
+      </div>
+      <div class="card">
+        <p>Time Reduced (Extra Payment)</p>
+        <h2 id="student-loan-time-reduced">0 years 0 months</h2>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Student Loan Charts</h3>
+        <p>Monthly payment composition and remaining balance trend.</p>
+      </div>
+      <div class="charts">
+        <div class="chart-card">
+          <h4>Payment Breakdown</h4>
+          <canvas id="student-loan-chart-breakdown"></canvas>
+        </div>
+        <div class="chart-card">
+          <h4>Remaining Balance</h4>
+          <canvas id="student-loan-chart-balance"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Student Loan Payments</h3>
+        <p>Log actual student loan payments and sync them to Expenses.</p>
+      </div>
+      <div class="form-row">
+        <label class="toggle">
+          <input type="checkbox" id="student-loan-enable-edits" checked />
+          Enable Edit/Delete
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="student-loan-auto-allocate" checked />
+          Auto Allocate From Schedule
+        </label>
+      </div>
+      <form id="student-loan-payment-form" class="form">
+        <input type="hidden" id="student-loan-payment-edit-id" />
+        <label class="toggle">
+          <input type="checkbox" id="student-loan-payment-exclude-account" />
+          Exclude From Account Balance
+        </label>
+        <label>
+          Account
+          <select id="student-loan-payment-account" required></select>
+        </label>
+        <label>
+          Payment Date & Time
+          <input type="datetime-local" id="student-loan-payment-datetime" required />
+        </label>
+        <label>
+          Total Payment
+          <input type="number" step="0.01" id="student-loan-payment-total" required />
+        </label>
+        <div class="form-row">
+          <label>
+            Principal
+            <input type="number" step="0.01" id="student-loan-payment-principal" value="0" />
+          </label>
+          <label>
+            Interest
+            <input type="number" step="0.01" id="student-loan-payment-interest" value="0" />
+          </label>
+          <label>
+            Extra Payment
+            <input type="number" step="0.01" id="student-loan-payment-extra" value="0" />
+          </label>
+        </div>
+        <label>
+          Note
+          <input type="text" id="student-loan-payment-note" placeholder="Optional" />
+        </label>
+        <button type="submit" id="student-loan-payment-submit">Add Student Loan Payment</button>
+      </form>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Total</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Extra</th>
+              <th>Account</th>
+              <th>Note</th>
+              <th>Source</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="student-loan-payment-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Student Loan Schedule</h3>
+        <p>Amortization timeline with principal, interest, extra payment, and optional one-time extra overrides.</p>
+      </div>
+      <div class="table-wrap limited-rows-12">
+        <table>
+          <thead>
+            <tr>
+              <th>Payment Date</th>
+              <th>Payment</th>
+              <th>Principal</th>
+              <th>Interest</th>
+              <th>Extra</th>
+              <th>Balance</th>
+              <th>Completed</th>
+              <th>One-Time Extra</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="student-loan-table"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <section class="grid tab-panel" data-panel="planners">
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Debt Snowball/Avalanche Planner</h3>
+        <p>Goal: compare debt payoff strategies to reduce payoff time and total interest across credit cards and loans.</p>
+      </div>
+      <form id="planner-debt-form" class="form">
+        <div class="form-row">
+          <label>
+            Strategy
+            <select id="planner-debt-strategy">
+              <option value="avalanche">Avalanche (highest APR first)</option>
+              <option value="snowball">Snowball (lowest balance first)</option>
+            </select>
+          </label>
+          <label>
+            Extra Monthly Budget
+            <input type="number" step="0.01" id="planner-debt-extra" value="0" />
+          </label>
+          <label>
+            Max Months to Simulate
+            <input type="number" step="1" id="planner-debt-max-months" value="600" />
+          </label>
+        </div>
+        <button type="submit">Run Debt Plan</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Payoff Time</p><h2 id="planner-debt-months">0 years 0 months</h2></div>
+        <div class="card"><p>Total Interest</p><h2 id="planner-debt-interest">$0.00</h2></div>
+        <div class="card"><p>Comparison Savings</p><h2 id="planner-debt-savings">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Total Balance Trend</h4><canvas id="planner-debt-chart-balance"></canvas></div>
+        <div class="chart-card"><h4>Principal vs Interest Paid</h4><canvas id="planner-debt-chart-paid"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Net Worth Tracker</h3>
+        <p>Goal: track assets, liabilities, and net worth trend over time to monitor long-term financial progress.</p>
+      </div>
+      <form id="planner-networth-form" class="form">
+        <div class="form-row">
+          <label>
+            Lookback Months
+            <input type="number" step="1" id="planner-networth-months" value="24" />
+          </label>
+        </div>
+        <button type="submit">Calculate Net Worth Trend</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Current Assets</p><h2 id="planner-networth-assets">$0.00</h2></div>
+        <div class="card"><p>Current Liabilities</p><h2 id="planner-networth-liabilities">$0.00</h2></div>
+        <div class="card"><p>Current Net Worth</p><h2 id="planner-networth-current">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Assets vs Liabilities</h4><canvas id="planner-networth-chart-main"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Emergency Fund Planner</h3>
+        <p>Goal: estimate how long it takes to reach your emergency fund target based on expenses, savings pace, and APY.</p>
+      </div>
+      <form id="planner-emergency-form" class="form">
+        <div class="form-row">
+          <label>
+            Target Months of Expenses
+            <input type="number" step="1" id="planner-emergency-target-months" value="6" />
+          </label>
+          <label>
+            Current Emergency Fund
+            <input type="number" step="0.01" id="planner-emergency-current" value="0" />
+          </label>
+          <label>
+            Essential Monthly Expenses
+            <input type="number" step="0.01" id="planner-emergency-expenses" value="0" />
+          </label>
+          <label>
+            Monthly Contribution
+            <input type="number" step="0.01" id="planner-emergency-contrib" value="0" />
+          </label>
+          <label>
+            Savings APY (%)
+            <input type="number" step="0.01" id="planner-emergency-apy" value="0" />
+          </label>
+        </div>
+        <button type="submit">Run Emergency Plan</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Target Fund</p><h2 id="planner-emergency-target">$0.00</h2></div>
+        <div class="card"><p>Remaining Gap</p><h2 id="planner-emergency-gap">$0.00</h2></div>
+        <div class="card"><p>Time to Target</p><h2 id="planner-emergency-time">0 years 0 months</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Fund Growth Projection</h4><canvas id="planner-emergency-chart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Retirement Projection</h3>
+        <p>Goal: project retirement savings growth, inflation-adjusted value, and gap versus required nest egg.</p>
+      </div>
+      <form id="planner-retirement-form" class="form">
+        <div class="form-row">
+          <label><span>Current Age</span><input type="number" step="1" id="planner-retire-age-current" value="35" /></label>
+          <label><span>Retirement Age</span><input type="number" step="1" id="planner-retire-age-target" value="67" /></label>
+          <label><span>Current Balance</span><input type="number" step="0.01" id="planner-retire-balance" value="0" /></label>
+          <label><span>Monthly Contribution</span><input type="number" step="0.01" id="planner-retire-contrib" value="0" /></label>
+          <label><span>Annual Salary</span><input type="number" step="0.01" id="planner-retire-salary" value="0" /></label>
+          <label><span>Employer Match %</span><input type="number" step="0.01" id="planner-retire-match-rate" value="0" /></label>
+          <label><span>Match Cap % of Salary</span><input type="number" step="0.01" id="planner-retire-match-cap" value="6" /></label>
+          <label><span>Annual Return %</span><input type="number" step="0.01" id="planner-retire-return" value="7" /></label>
+          <label><span>Inflation %</span><input type="number" step="0.01" id="planner-retire-inflation" value="2.5" /></label>
+          <label><span>Salary Growth %</span><input type="number" step="0.01" id="planner-retire-salary-growth" value="3" /></label>
+          <label><span>Target Annual Retirement Income</span><input type="number" step="0.01" id="planner-retire-income-target" value="60000" /></label>
+        </div>
+        <button type="submit">Run Retirement Projection</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Projected Balance</p><h2 id="planner-retire-projected">$0.00</h2></div>
+        <div class="card"><p>Inflation-Adjusted</p><h2 id="planner-retire-real">$0.00</h2></div>
+        <div class="card"><p>Nest Egg Required</p><h2 id="planner-retire-required">$0.00</h2></div>
+        <div class="card"><p>Projected Gap</p><h2 id="planner-retire-gap">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Nominal vs Real Growth</h4><canvas id="planner-retire-chart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Sinking Funds Tracker</h3>
+        <p>Goal: plan monthly contributions for upcoming goals (travel, car repair, taxes) by due date.</p>
+      </div>
+      <form id="planner-sinking-form" class="form">
+        <label>
+          Buckets (one per line: Name|Target|Current|Due Date YYYY-MM-DD)
+          <textarea id="planner-sinking-lines" rows="5" placeholder="Travel|3000|400|2026-12-01&#10;Car Repair|1200|100|2026-08-01"></textarea>
+        </label>
+        <button type="submit">Calculate Sinking Funds</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Total Remaining Need</p><h2 id="planner-sinking-need">$0.00</h2></div>
+        <div class="card"><p>Total Required Monthly</p><h2 id="planner-sinking-monthly">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Required Monthly by Bucket</h4><canvas id="planner-sinking-chart"></canvas></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Bucket</th><th>Target</th><th>Current</th><th>Due Date</th><th>Months Left</th><th>Required Monthly</th></tr>
+          </thead>
+          <tbody id="planner-sinking-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Tax Estimator</h3>
+        <p>Goal: estimate federal + state income tax, effective rate, and projected take-home using progressive brackets.</p>
+      </div>
+      <form id="planner-tax-form" class="form">
+        <div class="form-row">
+          <label>
+            Filing Status
+            <select id="planner-tax-status">
+              <option value="single">Single</option>
+              <option value="mfj">Married Filing Jointly</option>
+              <option value="hoh">Head of Household</option>
+            </select>
+          </label>
+          <label><span>Gross Income</span><input type="number" step="0.01" id="planner-tax-income" value="0" /></label>
+          <label><span>Pre-tax Deductions</span><input type="number" step="0.01" id="planner-tax-pretax" value="0" /></label>
+          <label><span>Other Adjustments</span><input type="number" step="0.01" id="planner-tax-adjustments" value="0" /></label>
+          <label><span>Tax Credits</span><input type="number" step="0.01" id="planner-tax-credits" value="0" /></label>
+          <label><span>State Tax Rate %</span><input type="number" step="0.01" id="planner-tax-state-rate" value="5" /></label>
+        </div>
+        <button type="submit">Estimate Taxes</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>Taxable Income</p><h2 id="planner-tax-taxable">$0.00</h2></div>
+        <div class="card"><p>Federal Tax</p><h2 id="planner-tax-federal">$0.00</h2></div>
+        <div class="card"><p>State Tax</p><h2 id="planner-tax-state">$0.00</h2></div>
+        <div class="card"><p>Estimated Net Income</p><h2 id="planner-tax-net">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Tax Breakdown</h4><canvas id="planner-tax-chart"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel wide">
+      <div class="panel-header">
+        <h3>Cash Flow Forecast</h3>
+        <p>Goal: forecast 30/60/90+ day balances using your recurring items and average income/expenses.</p>
+      </div>
+      <form id="planner-cashflow-form" class="form">
+        <div class="form-row">
+          <label><span>Forecast Months</span><input type="number" step="1" id="planner-cashflow-months" value="6" /></label>
+          <label><span>Opening Cash (0 = auto from debit accounts)</span><input type="number" step="0.01" id="planner-cashflow-opening" value="0" /></label>
+          <label><span>Monthly Income Growth %</span><input type="number" step="0.01" id="planner-cashflow-income-growth" value="0" /></label>
+          <label><span>Monthly Expense Growth %</span><input type="number" step="0.01" id="planner-cashflow-expense-growth" value="0" /></label>
+        </div>
+        <button type="submit">Run Cash Flow Forecast</button>
+      </form>
+      <section class="summary mortgage-summary">
+        <div class="card"><p>30-Day Balance</p><h2 id="planner-cashflow-30">$0.00</h2></div>
+        <div class="card"><p>60-Day Balance</p><h2 id="planner-cashflow-60">$0.00</h2></div>
+        <div class="card"><p>90-Day Balance</p><h2 id="planner-cashflow-90">$0.00</h2></div>
+      </section>
+      <div class="charts">
+        <div class="chart-card"><h4>Forecast Balance</h4><canvas id="planner-cashflow-chart"></canvas></div>
+      </div>
+    </section>
+  </section>
+
+  <footer class="site-footer">
+    <p>Data is stored locally in your browser, with optional OneDrive cloud backup.</p>
+    <p>Developed by George Mikhael.</p>
+  </footer>
+
+  <script src="vendor/chart.js"></script>
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

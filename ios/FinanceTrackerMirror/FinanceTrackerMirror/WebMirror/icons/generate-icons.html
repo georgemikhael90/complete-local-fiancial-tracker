@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Generate Finance Tracker Icons</title>
+  <style>
+    body { font-family: sans-serif; padding: 2rem; background: #f4efe7; }
+    h1 { color: #d45c2c; }
+    p { color: #6b6258; }
+    .btn { display: inline-block; margin: 0.5rem 0.5rem 0.5rem 0; padding: 0.75rem 1.5rem;
+      background: #d45c2c; color: white; text-decoration: none; border-radius: 8px;
+      font-weight: 600; cursor: pointer; border: none; font-size: 1rem; }
+    .btn:hover { background: #a84521; }
+    canvas { display: block; margin: 0.5rem 0; border-radius: 8px; }
+    .preview { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1rem 0; }
+    .preview-item { text-align: center; }
+    .preview-item p { font-size: 0.85rem; margin-top: 0.3rem; }
+    #status { margin-top: 1rem; padding: 1rem; background: #e8f5e9; border-radius: 8px;
+      color: #2e7d32; display: none; }
+  </style>
+</head>
+<body>
+  <h1>Finance Tracker — PNG Icon Generator</h1>
+  <p>Open this page in any browser. Click the button below to generate and download all PNG icon files needed for the iPhone PWA. Then move the downloaded files into the <code>icons/</code> folder.</p>
+  <button class="btn" onclick="generateAll()">Generate &amp; Download All Icons</button>
+  <div class="preview" id="preview"></div>
+  <div id="status">
+    <strong>Done!</strong> Icons downloaded. Move these files into your <code>icons/</code> folder:<br>
+    <code>icon-180.png</code>, <code>icon-192.png</code>, <code>icon-512.png</code>
+  </div>
+
+  <script>
+    function drawIcon(size) {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const radius = Math.round(size * 0.1875); // 36/192
+
+      // Background
+      ctx.fillStyle = '#d45c2c';
+      ctx.beginPath();
+      ctx.moveTo(radius, 0);
+      ctx.lineTo(size - radius, 0);
+      ctx.arcTo(size, 0, size, radius, radius);
+      ctx.lineTo(size, size - radius);
+      ctx.arcTo(size, size, size - radius, size, radius);
+      ctx.lineTo(radius, size);
+      ctx.arcTo(0, size, 0, size - radius, radius);
+      ctx.lineTo(0, radius);
+      ctx.arcTo(0, 0, radius, 0, radius);
+      ctx.closePath();
+      ctx.fill();
+
+      const s = size / 192;
+      ctx.strokeStyle = '#fff9ef';
+      ctx.lineWidth = 12 * s;
+      ctx.lineCap = 'round';
+
+      ctx.beginPath(); ctx.moveTo(52 * s, 116 * s); ctx.lineTo(140 * s, 116 * s); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(52 * s, 80 * s);  ctx.lineTo(140 * s, 80 * s);  ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(52 * s, 152 * s); ctx.lineTo(108 * s, 152 * s); ctx.stroke();
+
+      ctx.fillStyle = '#fff9ef';
+      ctx.beginPath();
+      ctx.arc(140 * s, 152 * s, 10 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      return canvas;
+    }
+
+    function downloadCanvas(canvas, filename) {
+      return new Promise(resolve => {
+        canvas.toBlob(blob => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => { URL.revokeObjectURL(url); resolve(); }, 200);
+        }, 'image/png');
+      });
+    }
+
+    async function generateAll() {
+      const sizes = [
+        { size: 180, name: 'icon-180.png' },
+        { size: 192, name: 'icon-192.png' },
+        { size: 512, name: 'icon-512.png' },
+      ];
+
+      const preview = document.getElementById('preview');
+      preview.innerHTML = '';
+
+      for (const { size, name } of sizes) {
+        const canvas = drawIcon(size);
+        const display = document.createElement('canvas');
+        display.width = 64;
+        display.height = 64;
+        display.getContext('2d').drawImage(canvas, 0, 0, 64, 64);
+
+        const item = document.createElement('div');
+        item.className = 'preview-item';
+        const label = document.createElement('p');
+        label.textContent = name;
+        item.appendChild(display);
+        item.appendChild(label);
+        preview.appendChild(item);
+
+        await downloadCanvas(canvas, name);
+        await new Promise(r => setTimeout(r, 300));
+      }
+
+      document.getElementById('status').style.display = 'block';
+    }
+  </script>
+</body>
+</html>

@@ -265,6 +265,26 @@ p {
   font-size: 0.78rem;
 }
 
+.doc-capture-panel {
+  border: 1px dashed var(--card-border);
+  border-radius: 0.9rem;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+  background: color-mix(in srgb, var(--card) 85%, white 15%);
+}
+
+.doc-capture-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.doc-capture-actions button {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.78rem;
+}
+
 .form-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

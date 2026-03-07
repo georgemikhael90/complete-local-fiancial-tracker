@@ -1,105 +1,122 @@
 # Personal Financial Tracker
 
-A complete personal finance workspace for day-to-day money management and long-term planning.
+A complete personal finance workspace for daily money management and long-term planning, with the same core experience available on web and iPhone.
 
-This app includes:
-- Finance tracking (accounts, income, expenses, transfers, recurring transactions)
-- Mortgage tracking
-- Auto loan tracking
-- Student loan tracking
-- Financial planning tools
-- Data import/export and cloud-friendly save/load workflows
+## Platform Coverage
+
+- Web app (desktop and mobile browser)
+- iOS wrapper app (SwiftUI + WKWebView mirror of the web app)
+
+## Core Modules
+
+- Finance tracker (Accounts, Income, Expenses, Transfers, Recurring)
+- Mortgage tracker
+- Auto loan tracker
+- Student loan tracker
+- Planning and analytics tools
+
+## New Capture and OCR Features
+
+- Capture receipt from iPhone camera or upload an image
+- Extract and suggest:
+  - Total Tax
+  - Total Paid
+- Apply extracted values directly to a selected Expense entry
+- Capture/upload a check image for Deposit flow
+- Apply extracted values directly to Income entries
+- Tax is tracked as a dedicated value in Income and Expense tables
 
 ## Languages and Technology
 
-- JavaScript (application logic)
-- HTML (app structure)
-- CSS (UI styling and responsive layout)
-- Service Worker for offline-ready behavior
-- Chart.js for visual analytics
-- SheetJS (`xlsx`) for Excel import/export
-- OneDrive integration through Microsoft OAuth and Graph API
-
-## Key Features
-
-- Unified dashboard with organized tracker tabs
-- Account-aware transaction tracking with before/after balance visibility
-- Recurring transaction engine
-- Editable records with reset and new-user flows
-- File-based backup and restore
-- Excel import/export for reporting and portability
-- OneDrive connect/save/load support
-- Mobile-friendly layout with tools/settings controls
+- HTML
+- CSS
+- JavaScript
+- Swift / SwiftUI (iOS wrapper)
+- Vision OCR (native iOS text recognition bridge)
+- Tesseract.js fallback OCR in browser
+- Chart.js
+- SheetJS (`xlsx`)
+- Service Worker (offline-ready behavior)
+- Microsoft Graph + OAuth for OneDrive integration
 
 ## Setup
 
-### Run locally (laptop or desktop)
+### 1) Run Web Version Locally
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/georgemikhael90/complete-local-fiancial-tracker.git
-   cd complete-local-fiancial-tracker
-   ```
-2. Start any local static server in this folder.
-3. Open `index.html` through the local server URL.
+```bash
+git clone https://github.com/georgemikhael90/complete-local-fiancial-tracker.git
+cd complete-local-fiancial-tracker
+# Start any static server in this folder
+```
 
-## iPhone Setup
+Open the local server URL in your browser.
 
-You can use this app on iPhone in two ways:
+### 2) Build and Install iPhone Version
 
-### Option 1: Web app (Safari, no Xcode required)
+The iOS wrapper project is under:
 
-1. Open the hosted app URL in Safari.
-2. Tap Share.
-3. Tap Add to Home Screen.
-4. Launch from Home Screen for full-screen app behavior.
+- `ios/FinanceTrackerMirror`
 
-### Option 2: Native iOS install (Xcode workflow)
+Requirements:
 
-If you are using the native iOS wrapper project in your workspace, build/install it through Xcode with your Apple developer signing profile.
+- macOS + Xcode
+- iPhone connected by cable (or trusted wireless debugging)
+- Apple developer signing configured in Xcode
 
-## Save, Import, and Backup
+Install flow:
 
-### Files-based save/load
+1. Open `ios/FinanceTrackerMirror/FinanceTrackerMirror.xcodeproj` in Xcode.
+2. Select your iPhone device target.
+3. Set your signing team in project settings.
+4. Build and run.
+5. On iPhone, if required: `Settings > General > VPN & Device Management` and trust your developer profile.
 
-Use:
+## Save / Import / Backup
+
+Use the in-app file actions:
+
 - Save Excel (Files)
 - Import Excel (Files)
 - Save Backup (Files)
 - Load Backup (Files)
-
-When the iOS Files picker opens, you can choose storage locations such as:
-- iCloud Drive
-- OneDrive (if enabled in Files app)
-- On My iPhone
-
-### OneDrive direct sync
-
-Use:
 - Connect OneDrive
 - Save to OneDrive
 - Load from OneDrive
 
-After first sign-in, the app can reuse your saved OneDrive auth session.
+On iPhone Files picker, storage targets can include:
+
+- iCloud Drive
+- OneDrive (if enabled in Files app)
+- On My iPhone (internal storage)
+
+## Keep Phone and Laptop in Parallel
+
+Use one of these approaches:
+
+- Save and load from OneDrive for shared cloud files
+- Save and load through Files/iCloud Drive for Apple ecosystem sync
+- Export/import Excel backups when moving data snapshots
 
 ## How to Use
 
-1. Create accounts first (debit/credit and opening balances).
-2. Add income and expense entries.
-3. Record transfers and recurring items.
-4. Open mortgage, auto loan, and student loan trackers for debt planning.
-5. Use filters, charts, and exports for reporting.
-6. Save backups regularly to Files or OneDrive.
+1. Create account(s) with opening balances.
+2. Add income, expense, transfer, and recurring items.
+3. For receipts/checks, use camera/upload and confirm extracted totals.
+4. Assign entries to the proper category/account.
+5. Review reports/charts and debt trackers.
+6. Save regularly to your preferred storage location.
 
 ## Data and Privacy
 
-- Your finance data is managed by you.
-- Personal export files are intentionally ignored from git tracking (`finance-data-*.json`).
-- Keep your OneDrive app credentials private.
+- Your data stays under your control.
+- Local export files are excluded from git tracking (`finance-data-*.json`).
+- Keep cloud credentials private and do not commit secrets.
 
-## Repository Notes
+## Repository Structure
 
-- Main entry: `index.html`
-- Core logic: `app.js`
-- Styling: `styles.css`
-- PWA metadata: `manifest.json`, `service-worker.js`
+- `index.html` - app shell and UI
+- `app.js` - main application logic
+- `styles.css` - styling and responsive layout
+- `manifest.json`, `service-worker.js` - PWA metadata/offline behavior
+- `icons/` - app and UI icons
+- `vendor/` - third-party client libraries

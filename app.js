@@ -40,6 +40,11 @@ const selectors = {
   incomeForm: document.getElementById("income-form"),
   incomeEditId: document.getElementById("income-edit-id"),
   incomeAmount: document.getElementById("income-amount"),
+  incomeTax: document.getElementById("income-tax"),
+  incomeDocCamera: document.getElementById("income-doc-camera"),
+  incomeDocUpload: document.getElementById("income-doc-upload"),
+  incomeDocFile: document.getElementById("income-doc-file"),
+  incomeDocStatus: document.getElementById("income-doc-status"),
   incomeCategory: document.getElementById("income-category"),
   incomeSubCategory: document.getElementById("income-subcategory"),
   incomeAccount: document.getElementById("income-account"),
@@ -52,6 +57,11 @@ const selectors = {
   expenseForm: document.getElementById("expense-form"),
   expenseEditId: document.getElementById("expense-edit-id"),
   expenseAmount: document.getElementById("expense-amount"),
+  expenseTax: document.getElementById("expense-tax"),
+  expenseDocCamera: document.getElementById("expense-doc-camera"),
+  expenseDocUpload: document.getElementById("expense-doc-upload"),
+  expenseDocFile: document.getElementById("expense-doc-file"),
+  expenseDocStatus: document.getElementById("expense-doc-status"),
   expenseCategory: document.getElementById("expense-category"),
   expenseSubCategory: document.getElementById("expense-subcategory"),
   expenseAccount: document.getElementById("expense-account"),
@@ -483,6 +493,14 @@ const isInWebView = !!(
   window.webkit.messageHandlers.fileDownload
 );
 
+const hasNativeOCR = !!(
+  window.webkit &&
+  window.webkit.messageHandlers &&
+  window.webkit.messageHandlers.nativeOCR
+);
+const nativeOcrPending = new Map();
+let tesseractLoadPromise = null;
+
 // File download — routes to native iOS share sheet when in WKWebView,
 // otherwise uses a standard browser blob-link download.
 function triggerDownload(blob, filename) {
@@ -835,6 +853,193 @@ function setStorageStatus(message, tone) {
   selectors.storageStatus.classList.remove("meta-error", "meta-success");
   if (tone === "error") selectors.storageStatus.classList.add("meta-error");
   if (tone === "success") selectors.storageStatus.classList.add("meta-success");
+}
+
+function setDocCaptureStatus(type, message, tone) {
+  const target = type === "income" ? selectors.incomeDocStatus : selectors.expenseDocStatus;
+  if (!target) return;
+  target.textContent = message;
+  target.classList.remove("meta-error", "meta-success");
+  if (tone === "error") target.classList.add("meta-error");
+  if (tone === "success") target.classList.add("meta-success");
+}
+
+function appendNoteWithSource(currentNote, extraNote) {
+  const base = String(currentNote || "").trim();
+  if (!extraNote) return base;
+  if (!base) return extraNote;
+  if (base.includes(extraNote)) return base;
+  return `${base} | ${extraNote}`;
+}
+
+function parseMoneyValue(rawValue) {
+  const numeric = Number(String(rawValue || "").replace(/[^0-9.-]/g, ""));
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function extractAmountsFromText(rawText) {
+  const text = String(rawText || "");
+  const lines = text
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  let tax = 0;
+  let total = 0;
+  const moneyPattern = /(?:\$|USD\s*)?-?\d{1,3}(?:,\d{3})*(?:\.\d{2})|(?:\$|USD\s*)?-?\d+\.\d{2}/gi;
+  lines.forEach((line) => {
+    const lower = line.toLowerCase();
+    const values = [...line.matchAll(moneyPattern)]
+      .map((match) => parseMoneyValue(match[0]))
+      .filter((value) => value > 0);
+    if (!values.length) return;
+
+    if (/(sales\s*tax|tax\b|gst\b|hst\b|vat\b)/i.test(lower)) {
+      tax = Math.max(tax, ...values);
+    }
+    if (/(grand\s*total|total\s*due|amount\s*due|amount\s*paid|payment|deposit|check\s*amount|total\b)/i.test(lower)) {
+      total = Math.max(total, ...values);
+    }
+  });
+
+  if (!total) {
+    const allValues = [...text.matchAll(moneyPattern)]
+      .map((match) => parseMoneyValue(match[0]))
+      .filter((value) => value > 0);
+    if (allValues.length) total = Math.max(...allValues);
+  }
+
+  if (tax > total) tax = 0;
+  return { total, tax };
+}
+
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Failed to read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function ensureNativeOCRCallback() {
+  if (window.__nativeOcrResult) return;
+  window.__nativeOcrResult = (payload) => {
+    const requestId = String(payload?.requestId || "");
+    if (!requestId || !nativeOcrPending.has(requestId)) return;
+    const pending = nativeOcrPending.get(requestId);
+    nativeOcrPending.delete(requestId);
+    if (payload?.error) {
+      pending.reject(new Error(String(payload.error)));
+      return;
+    }
+    pending.resolve(String(payload?.text || ""));
+  };
+}
+
+function runNativeOCR(imageDataUrl) {
+  return new Promise((resolve, reject) => {
+    if (!hasNativeOCR) {
+      reject(new Error("Native OCR is unavailable."));
+      return;
+    }
+    ensureNativeOCRCallback();
+    const requestId = uid();
+    nativeOcrPending.set(requestId, { resolve, reject });
+    try {
+      window.webkit.messageHandlers.nativeOCR.postMessage({
+        requestId,
+        imageDataUrl,
+      });
+    } catch (error) {
+      nativeOcrPending.delete(requestId);
+      reject(error);
+    }
+  });
+}
+
+function ensureTesseractLoaded() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tesseractLoadPromise) {
+    tesseractLoadPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      script.async = true;
+      script.onload = () => {
+        if (window.Tesseract) resolve(window.Tesseract);
+        else reject(new Error("OCR library loaded without API."));
+      };
+      script.onerror = () => reject(new Error("Could not load OCR library."));
+      document.head.appendChild(script);
+    });
+  }
+  return tesseractLoadPromise;
+}
+
+async function runBrowserOCR(file) {
+  const Tesseract = await ensureTesseractLoaded();
+  const result = await Tesseract.recognize(file, "eng");
+  return String(result?.data?.text || "");
+}
+
+function applyParsedDocumentToForm(type, parsed) {
+  const amountValue = parsed.total > 0 ? parsed.total.toFixed(2) : "";
+  const taxValue = parsed.tax > 0 ? parsed.tax.toFixed(2) : "";
+  if (type === "expense") {
+    if (amountValue) selectors.expenseAmount.value = amountValue;
+    if (selectors.expenseTax && taxValue) selectors.expenseTax.value = taxValue;
+    const sourceNote = `Receipt OCR total ${amountValue || "N/A"}${taxValue ? ` tax ${taxValue}` : ""}`;
+    selectors.expenseNote.value = appendNoteWithSource(selectors.expenseNote.value, sourceNote);
+  } else {
+    if (amountValue) selectors.incomeAmount.value = amountValue;
+    if (selectors.incomeTax && taxValue) selectors.incomeTax.value = taxValue;
+    const sourceNote = `Check OCR total ${amountValue || "N/A"}${taxValue ? ` tax ${taxValue}` : ""}`;
+    selectors.incomeNote.value = appendNoteWithSource(selectors.incomeNote.value, sourceNote);
+  }
+}
+
+async function processCapturedDocument(type, file) {
+  if (!file) return;
+  setDocCaptureStatus(type, "Scanning document...", "success");
+  try {
+    let text = "";
+    const imageDataUrl = await fileToDataUrl(file);
+    if (hasNativeOCR) {
+      text = await runNativeOCR(imageDataUrl);
+    } else {
+      text = await runBrowserOCR(file);
+    }
+    const parsed = extractAmountsFromText(text);
+    applyParsedDocumentToForm(type, parsed);
+    const msg = parsed.total > 0
+      ? `Detected total ${currency.format(parsed.total)}${parsed.tax > 0 ? ` and tax ${currency.format(parsed.tax)}` : ""}.`
+      : "OCR finished. Could not confidently detect totals; review image and enter values.";
+    setDocCaptureStatus(type, msg, parsed.total > 0 ? "success" : "error");
+  } catch (error) {
+    setDocCaptureStatus(type, `Scan failed: ${getErrorMessage(error, "Unable to read document.")}`, "error");
+  }
+}
+
+function setupDocumentCaptureHandlers() {
+  const wireCapture = (type, cameraButton, uploadButton, fileInput) => {
+    if (!cameraButton || !uploadButton || !fileInput) return;
+    cameraButton.addEventListener("click", () => {
+      fileInput.setAttribute("capture", "environment");
+      fileInput.click();
+    });
+    uploadButton.addEventListener("click", () => {
+      fileInput.removeAttribute("capture");
+      fileInput.click();
+    });
+    fileInput.addEventListener("change", async () => {
+      const [file] = fileInput.files || [];
+      if (file) await processCapturedDocument(type, file);
+      fileInput.value = "";
+    });
+  };
+
+  wireCapture("expense", selectors.expenseDocCamera, selectors.expenseDocUpload, selectors.expenseDocFile);
+  wireCapture("income", selectors.incomeDocCamera, selectors.incomeDocUpload, selectors.incomeDocFile);
 }
 
 function setOneDriveStatus(message, tone) {
@@ -1728,11 +1933,11 @@ function initColumnFilters() {
 }
 
 function applyExpenseCategoryQuickFilter(category) {
-  const input = document.querySelector('.column-filter[data-table="expense-table"][data-column="1"]');
+  const input = document.querySelector('.column-filter[data-table="expense-table"][data-column="2"]');
   if (!input) return;
   input.value = category;
   if (!tableColumnFilters["expense-table"]) tableColumnFilters["expense-table"] = [];
-  tableColumnFilters["expense-table"][1] = normalizeFilterValue(category);
+  tableColumnFilters["expense-table"][2] = normalizeFilterValue(category);
   rerenderFilteredTable("expense-table");
 }
 
@@ -1803,7 +2008,10 @@ function loadState() {
 
 function applyData(data) {
   state.accounts = data.accounts || [];
-  state.transactions = data.transactions || [];
+  state.transactions = (data.transactions || []).map((entry) => ({
+    ...entry,
+    taxAmount: Number(entry.taxAmount || 0),
+  }));
   state.recurring = data.recurring || [];
   state.adjustments = data.adjustments || [];
   state.mortgagePayments = data.mortgagePayments || [];
@@ -1970,7 +2178,9 @@ function resetForms() {
   selectors.incomeSubCategory.value = "";
   selectors.incomeDatetime.value = nowLocalInput();
   selectors.incomeEffective.value = todayDateInput();
+  if (selectors.incomeTax) selectors.incomeTax.value = 0;
   selectors.incomeExcludeAccount.checked = false;
+  setDocCaptureStatus("income", "Use camera/upload to read check amount and auto-fill income.");
 
   selectors.expenseEditId.value = "";
   selectors.expenseSubmit.textContent = "Add Expense";
@@ -1979,9 +2189,11 @@ function resetForms() {
   selectors.expenseSubCategory.value = "";
   selectors.expenseDatetime.value = nowLocalInput();
   selectors.expenseEffective.value = todayDateInput();
+  if (selectors.expenseTax) selectors.expenseTax.value = 0;
   selectors.expenseMortgageLink.checked = false;
   selectors.expenseMortgageFields.classList.add("hidden");
   selectors.expenseExcludeAccount.checked = false;
+  setDocCaptureStatus("expense", "Use camera/upload to read total and tax, then auto-fill expense.");
 
   selectors.recurringEditId.value = "";
   selectors.recurringSubmit.textContent = "Add Recurring";
@@ -2162,6 +2374,8 @@ function renderTransactions(type) {
         ? currency.format(balanceSnapshot.after)
         : "-";
       const amount = currency.format(Number(entry.amount));
+      const taxAmount = Number(entry.taxAmount || 0);
+      const taxDisplay = taxAmount ? currency.format(taxAmount) : "-";
       const baseCategory = String(entry.category || "Uncategorized");
       const subCategory = normalizeSubCategory(entry.subCategory);
       const categoryLabel = categoryWithSub(baseCategory, subCategory);
@@ -2172,6 +2386,7 @@ function renderTransactions(type) {
       return {
         values: [
           amount,
+          taxDisplay,
           baseCategory,
           subCategory || "-",
           accountName,
@@ -2185,6 +2400,7 @@ function renderTransactions(type) {
         html: `
         <tr>
           <td>${amount}</td>
+          <td>${taxDisplay}</td>
           <td>${categoryLabel}</td>
           <td>${subCategory || "-"}</td>
           <td>${accountName}</td>
@@ -5157,6 +5373,7 @@ function importFromExcel(file) {
         id: String(row.id || row.ID || uid()),
         type: String(row.type || row.Type || "expense").toLowerCase(),
         amount: Number(row.amount ?? row.Amount ?? 0),
+        taxAmount: Number(row.taxAmount ?? row.TaxAmount ?? row.tax ?? row.Tax ?? 0),
         category: String(row.category || row.Category || "Uncategorized"),
         subCategory: String(row.subCategory || row.SubCategory || row.subcategory || row.Subcategory || ""),
         accountId: String(accountId),
@@ -5533,6 +5750,7 @@ selectors.incomeForm.addEventListener("submit", (event) => {
     id: id || uid(),
     type: "income",
     amount: Number(selectors.incomeAmount.value),
+    taxAmount: Number(selectors.incomeTax ? selectors.incomeTax.value : 0),
     category: selectors.incomeCategory.value,
     subCategory: normalizeSubCategory(selectors.incomeSubCategory.value),
     accountId: selectors.incomeAccount.value,
@@ -5574,6 +5792,7 @@ selectors.expenseForm.addEventListener("submit", (event) => {
     id: id || uid(),
     type: "expense",
     amount: Number(selectors.expenseAmount.value),
+    taxAmount: Number(selectors.expenseTax ? selectors.expenseTax.value : 0),
     category: linkMortgage ? "Mortgage Payment" : selectors.expenseCategory.value,
     subCategory: linkMortgage ? "" : normalizeSubCategory(selectors.expenseSubCategory.value),
     accountId: selectors.expenseAccount.value,
@@ -5898,6 +6117,7 @@ function handleTransactionAction(event, type) {
     if (type === "income") {
       selectors.incomeEditId.value = entry.id;
       selectors.incomeAmount.value = entry.amount;
+      if (selectors.incomeTax) selectors.incomeTax.value = Number(entry.taxAmount || 0);
       setSelectValueWithFallback(selectors.incomeCategory, entry.category);
       selectors.incomeSubCategory.value = entry.subCategory || "";
       selectors.incomeAccount.value = entry.accountId;
@@ -5908,6 +6128,7 @@ function handleTransactionAction(event, type) {
     } else {
       selectors.expenseEditId.value = entry.id;
       selectors.expenseAmount.value = entry.amount;
+      if (selectors.expenseTax) selectors.expenseTax.value = Number(entry.taxAmount || 0);
       setSelectValueWithFallback(selectors.expenseCategory, entry.category);
       selectors.expenseSubCategory.value = entry.subCategory || "";
       selectors.expenseAccount.value = entry.accountId;
@@ -7016,6 +7237,7 @@ initColumnFilters();
 initCategoryActionControls();
 loadState();
 initTrackerSectionNavigation();
+setupDocumentCaptureHandlers();
 loadOneDriveAuth();
 initFinanceCategorySelects();
 applyTheme(state.settings.theme || "sunrise");
